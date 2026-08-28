@@ -24,3 +24,7 @@ tqdm>=4.66
 # 跟踪与评估（后续训练跟踪模块时启用）
 # supervision>=0.20
 # motmetrics>=1.4
+
+# 网页界面与测试
+flask>=3.0
+pytest>=7.0
