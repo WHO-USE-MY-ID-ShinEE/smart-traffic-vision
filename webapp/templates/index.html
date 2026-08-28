@@ -32,6 +32,10 @@
   .cam .events .ev { padding:4px 8px; margin:3px 0; border-radius:6px; background:#1a2a3c; color:#d7e2ec; }
   .ev .tag { font-weight:700; margin-right:6px; }
   .ev.violation .tag { color:#ff6b6b; } .ev.anomaly .tag { color:#ffa94d; } .ev.lpr .tag { color:#74c0fc; }
+    .mtmc { background:#182538; border:1px solid #274058; border-radius:12px; padding:16px 20px; margin-bottom:18px; max-width:900px; }
+  .mtmc h2 { margin:0 0 10px; font-size:15px; color:#7fd0ff; }
+  .mtmc select { background:#223349; color:#e5e7eb; border:1px solid #2f4a66; padding:6px 10px; border-radius:8px; margin-right:8px; }
+  .mtmc #mtmc-res { margin-top:10px; font-size:13px; color:#c8d3df; line-height:1.6; }
   .badge { background:#2b3d54; border-radius:20px; padding:2px 10px; font-size:12px; }
   button { background:#2b6cb0; color:#fff; border:0; padding:8px 16px; border-radius:8px; cursor:pointer; font-size:13px; }
 </style>
@@ -46,6 +50,7 @@
     <div class="forecast"><h2>短时流量预测（未来 15/30/45/60 分钟）</h2><div class="steps" id="forecast"></div></div>
     <div class="statusbar"><h3>摄像头 / 线程状态</h3><div id="status"></div></div>
   </div>
+    <div class="mtmc"><h2>跨摄像头车辆检索（ReID）</h2><select id="mtmc-sel"></select><button onclick="runMtmc()">检索</button><div id="mtmc-res">选择一辆车，查询其在其它摄像头中的相似车辆。</div></div>
   <div style="margin-bottom:14px"><button onclick="window.location.reload()">重启所有摄像头</button> <span id="hint" style="color:#8ea3bf;font-size:12px;margin-left:8px">等待加载模型与启动…</span></div>
   <div class="grid" id="grid"></div>
 </main>
@@ -93,11 +98,13 @@ async function refreshEvents(i){
   }catch(e){}
 }
 
-async function startAll(){
+  async function refreshTracks(){ const r=await fetch('/api/tracks'); const d=await r.json(); const sel=document.getElementById('mtmc-sel'); if(!sel) return; const cur=sel.value; const opts=[]; for(const cam of Object.keys(d)){ (d[cam]||[]).forEach(t=>opts.push('<option value="'+cam+':'+t.track+'">摄像头 '+(Number(cam)+1)+' · 车 '+t.track+'</option>')); } sel.innerHTML=opts.join('')||'<option value="">暂无车辆</option>'; if(cur) sel.value=cur; }
+  async function runMtmc(){ const sel=document.getElementById('mtmc-sel'); const v=sel.value; if(!v) return; const a=v.split(':'); const res=await fetch('/api/mtmc/'+a[0]+'/'+a[1]).then(r=>r.json()).catch(()=>null); const box=document.getElementById('mtmc-res'); if(!res||!res.matches){ box.innerHTML='无匹配'; return; } box.innerHTML='<b>查询:</b> 摄像头 '+(Number(a[0])+1)+' · 车 '+a[1]+'<br>'+res.matches.map(m=>'摄像头 '+(m.cam+1)+' · 车 '+m.track+' · 相似度 '+m.sim).join('<br>'); }
+  async function startAll(){
   try{ const r=await fetch('/api/start',{method:'POST'}); const d=await r.json(); document.getElementById('hint').textContent='已启动 '+d.started+' 个摄像头'; }catch(e){ document.getElementById('hint').textContent='启动失败'; }
 }
 
-window.onload = async ()=>{ buildGrid(); await startAll(); refreshForecast(); setInterval(refreshStatus,3000); setInterval(()=>{ for(let i=0;i<CAM_COUNT;i++) refreshEvents(i); }, 2000); refreshStatus(); };
+window.onload = async ()=>{ buildGrid(); await startAll(); refreshForecast(); refreshTracks(); setInterval(refreshStatus,3000); setInterval(refreshTracks,4000); setInterval(()=>{ for(let i=0;i<CAM_COUNT;i++) refreshEvents(i); }, 2000); refreshStatus(); };
 </script>
 </body>
 </html>

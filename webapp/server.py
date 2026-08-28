@@ -1,4 +1,4 @@
-"""智慧交通系统网页界面后端：多摄像头(多视频)检测/跟踪/LPR/违章/异常 + 流量预测。
+"""智慧交通系统网页界面后端：多摄像头(多视频)检测/跟踪/LPR/违章/异常 + 跨摄检索 + 流量预测。
 
 跑法:  python webapp/server.py  (默认 http://127.0.0.1:8000)
 用多个本地视频代替摄像头验收。每个视频一个 worker 线程，输出 MJPEG 标注流。
@@ -18,19 +18,22 @@ if str(ROOT) not in sys.path:
 
 import cv2
 import numpy as np
+import torch
 from flask import Flask, Response, jsonify, render_template, request
+from PIL import Image
+from torchvision import transforms
 
 from src.anomaly.heuristics import AnomalyHeuristics
 from src.anomaly.motion import MotionBurstDetector
 from src.common.config import Config, load_yaml
 from src.lpr.recognition import LPRRecognizer
+from src.tracking.reid_model import load_reid_model
 from src.traffic_forecast.forecast import TrafficForecaster
 from src.violation.detector import Detector
 from src.violation.engine import _is_light_like
 from src.violation.rules import RuleEngine
 from src.violation.tracker import IoUTracker
 
-# 用多个本地视频代替摄像头（验收时无摄像头）
 DEMO_VIDEOS = [
     "datasets/violations/accident/real_videos/-2UPLUV7JLg_00.mp4",
     "datasets/violations/accident/real_videos/-9oifpjUxxM_00.mp4",
@@ -38,11 +41,18 @@ DEMO_VIDEOS = [
     "datasets/violations/accident/real_videos/-gbcp_G6NAE_00.mp4",
 ]
 
+_REID_TF = transforms.Compose([
+    transforms.Resize((256, 128)),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+])
+
 
 class CameraWorker:
     """单个视频源(模拟单摄像头)的推理线程。"""
 
-    def __init__(self, cam_id, source, vcfg, acfg, vehicle_det, light_det, lpr_det, lpr_rec, loop=True):
+    def __init__(self, cam_id, source, vcfg, acfg, vehicle_det, light_det, lpr_det, lpr_rec,
+                 reid_model=None, loop=True):
         self.cam_id = cam_id
         self.source = source
         self.vcfg = vcfg
@@ -51,6 +61,7 @@ class CameraWorker:
         self.light_det = light_det
         self.lpr_det = lpr_det
         self.lpr_rec = lpr_rec
+        self.reid_model = reid_model
         self.tracker = IoUTracker(
             iou_threshold=float(vcfg["tracking"].get("iou_threshold", 0.3)),
             max_age=int(vcfg["tracking"].get("max_age", 30)),
@@ -63,6 +74,7 @@ class CameraWorker:
         self._lock = threading.Lock()
         self._jpeg = None
         self.events = deque(maxlen=300)
+        self.track_reid = {}
         self.frame_count = 0
         self.fps = 0.0
         self.state = "starting"
@@ -72,21 +84,30 @@ class CameraWorker:
         with self._lock:
             return self._jpeg
 
-    def _append_events(self, etype, payload):
+    def _append_events(self, source, payload):
         with self._lock:
-            self.events.append({"ts": time.time(), "cam": self.cam_id, **payload})
+            self.events.append({"ts": time.time(), "cam": self.cam_id, "source": source, **payload})
+
+    def _reid_feat(self, crop):
+        if self.reid_model is None:
+            return None
+        try:
+            img = Image.fromarray(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
+            x = _REID_TF(img).unsqueeze(0)
+            dev = next(self.reid_model.parameters()).device
+            with torch.no_grad():
+                feat = self.reid_model.infer(x.to(dev))
+            return feat[0].cpu().numpy().astype(np.float32)
+        except Exception:
+            return None
 
     def _recognize_plates(self, frame, tracks):
-        """对每个轨迹框做车牌检测+识别（低频），返回 {track_id: plate}。"""
-        rois = []
+        plates = {}
         for tr in tracks:
             box = tr.last_box
             if box is None:
                 continue
             x1, y1, x2, y2 = (int(v) for v in box)
-            rois.append((tr.id, (x1, y1, x2, y2)))
-        plates = {}
-        for tid, (x1, y1, x2, y2) in rois:
             if x2 - x1 < 20 or y2 - y1 < 20:
                 continue
             roi = frame[y1:y2, x1:x2]
@@ -103,7 +124,7 @@ class CameraWorker:
             except Exception:
                 plate = ""
             if plate:
-                plates[tid] = plate
+                plates[tr.id] = plate
         return plates
 
     def run(self):
@@ -123,7 +144,6 @@ class CameraWorker:
                 break
             ts = self.frame_count / fps
             dcfg = self.vcfg["detection"]
-
             veh_dets = self.vehicle_det.detect(frame, classes=sorted(dcfg["vehicle_classes"]))
             veh = [d for d in veh_dets if d.cls in dcfg["vehicle_classes"]]
             tracks = self.tracker.update(veh)
@@ -148,23 +168,34 @@ class CameraWorker:
             v_events = self.rules.update(self.frame_count, ts, tracks, light_states, frame=frame)
             a_events = self.heur.update(self.frame_count, ts, tracks)
 
-            # 低频做车牌识别
             plates = {}
             if self.lpr_rec is not None and self.frame_count % 12 == 0:
                 plates = self._recognize_plates(frame, tracks)
 
+            if self.reid_model is not None and self.frame_count % 20 == 0:
+                with self._lock:
+                    for tr in tracks:
+                        box = tr.last_box
+                        if box is None:
+                            continue
+                        x1, y1, x2, y2 = (int(v) for v in box)
+                        roi = frame[y1:y2, x1:x2]
+                        if roi.size == 0:
+                            continue
+                        f = self._reid_feat(roi)
+                        if f is not None:
+                            self.track_reid[tr.id] = (f, box)
+
             for e in v_events:
                 self._append_events("violation", {"type": e.type,
-                                                  "bbox": list(map(float, e.bbox)) if len(e.bbox) == 4 else [],
-                                                  "name": e.to_dict().get("name", e.type)})
+                                                  "bbox": list(map(float, e.bbox)) if len(e.bbox) == 4 else []})
             for e in a_events:
                 self._append_events("anomaly", {"type": e.type,
                                                 "bbox": list(map(float, e.bbox)) if len(e.bbox) == 4 else []})
             for tid, plate in plates.items():
                 self._append_events("lpr", {"type": "plate", "plate": plate, "track_id": tid})
 
-            vis = self._draw(frame, tracks, plates, light_states, red_active, v_events, a_events)
-
+            vis = self._draw(frame, tracks, plates, red_active, v_events, a_events)
             ok, buf = cv2.imencode(".jpg", vis)
             if ok:
                 with self._lock:
@@ -176,7 +207,7 @@ class CameraWorker:
         cap.release()
         self.state = "stopped"
 
-    def _draw(self, frame, tracks, plates, light_states, red_active, v_events, a_events):
+    def _draw(self, frame, tracks, plates, red_active, v_events, a_events):
         vis = frame.copy()
         for tr in tracks:
             box = tr.last_box
@@ -218,6 +249,14 @@ def build_app():
     m = vcfg["models"]; d = vcfg["detection"]
     lpr_det = Detector("runs/lpr/detect/weights/best.pt", device=m.get("device", ""), conf=0.3, iou=0.5)
     lpr_rec = LPRRecognizer("runs/lpr/recog/best.pt", device="cpu")
+    try:
+        reid_model = load_reid_model(ROOT / "runs/tracking/reid/veri_reid_best.pth",
+                                     device="cuda" if torch.cuda.is_available() else "cpu")
+        reid_model.eval()
+        print("[reid] loaded veri_reid_best.pth")
+    except Exception as exc:
+        reid_model = None
+        print("[reid] not loaded:", exc)
     worker_lock = threading.Lock()
     workers = []
 
@@ -226,7 +265,7 @@ def build_app():
                         conf=float(d.get("vehicle_conf", 0.25)), iou=float(d.get("iou", 0.45)))
         ldet = Detector(m["traffic_light"], device=m.get("device", ""),
                         conf=float(d.get("light_conf", 0.25)), iou=float(d.get("iou", 0.45))) if m.get("traffic_light") else None
-        return CameraWorker(cam_id, source, vcfg, acfg, vdet, ldet, lpr_det, lpr_rec)
+        return CameraWorker(cam_id, source, vcfg, acfg, vdet, ldet, lpr_det, lpr_rec, reid_model)
 
     @app.route("/")
     def index():
@@ -254,12 +293,45 @@ def build_app():
             ev = list(workers[cam].events)
         return jsonify({"events": ev})
 
+    @app.route("/api/tracks")
+    def tracks():
+        out = {}
+        for w in workers:
+            with w._lock:
+                out[str(w.cam_id)] = [{"cam": w.cam_id, "track": t, "box": list(map(float, b))}
+                                      for t, (_, b) in w.track_reid.items()]
+        return jsonify(out)
+
+    @app.route("/api/mtmc/<int:cam>/<int:tid>")
+    def mtmc(cam, tid):
+        if cam < 0 or cam >= len(workers):
+            return jsonify({"error": "bad cam"}), 404
+        target = None
+        with workers[cam]._lock:
+            if tid in workers[cam].track_reid:
+                target = workers[cam].track_reid[tid][0]
+        if target is None:
+            return jsonify({"error": "track not found"}), 404
+        results = []
+        for w in workers:
+            if w.cam_id == cam:
+                continue
+            with w._lock:
+                items = [(t, f, b) for t, (f, b) in w.track_reid.items()]
+            for t, f, b in items:
+                if f.shape != target.shape:
+                    continue
+                sim = float(np.dot(target, f))
+                results.append({"cam": w.cam_id, "track": t, "sim": round(sim, 3),
+                                "box": list(map(float, b))})
+        results.sort(key=lambda x: x["sim"], reverse=True)
+        return jsonify({"query": {"cam": cam, "track": tid}, "matches": results[:5]})
+
     @app.route("/api/forecast")
     def forecast():
         try:
-            out = TrafficForecaster().predict()
-            return jsonify(out)
-        except Exception as exc:  # noqa
+            return jsonify(TrafficForecaster().predict())
+        except Exception as exc:
             return jsonify({"error": str(exc)}), 500
 
     @app.route("/stream/<int:cam>")
@@ -283,6 +355,4 @@ def build_app():
 
 if __name__ == "__main__":
     app = build_app()
-    with app.app_context():
-        pass
     app.run(host="127.0.0.1", port=8000, debug=False, threaded=True)
