@@ -56,7 +56,7 @@
 - [x] 方法：YOLO 检测车牌 → CRNN/LPRNet 字符识别；或端到端
 - [x] 验收：测试集车牌字符准确率（可先跑通单图 demo）
 - [x] 产出：`runs/lpr/` 权重、`src/lpr/` 模块、推理脚本
-  - 小结（2026-08-29）：车牌检测 mAP50=0.984，字符 94.6%/整牌 81.5%；权重 `runs/lpr/detect/weights/best.pt` + `runs/lpr/recog/best.pt`；仅绿牌/皖训练，蓝牌待接 HyperLPR 或补 CCPD base 重训
+  - 小结（2026-08-29）：车牌检测 mAP50=0.984，字符 94.6%/整牌 81.5%；权重 `runs/lpr/detect/weights/best.pt` + `runs/lpr/recog/best.pt`；已接 HyperLPR 作为蓝牌/通用车牌兜底，`label_to_ids` 支持 7 位蓝牌
 ### 步骤 6：违章行为识别
 - [x] 目标：识别闯红灯 / 逆行 / 违停 / 压实线等（纯规则 + 检测）
 - [x] 数据：ACCIDENT（事故）+ 步骤 2 信号灯结果
@@ -70,7 +70,7 @@
 - [x] 方法：方案 A：视频异常检测模型（帧级二分类）；方案 B：检测+启发式（急停、车流密度）
 - [x] 验收：ACCIDENT 测试集 AUC ≥ 0.80（或演示巡检跑通）
 - [x] 产出：`src/anomaly/` 模型、定时巡检脚本
-  - 小结（2026-08-29）：检测+启发式（拥堵/急停/impact_burst）；ACCIDENT AUC≈0.68（演示验收，待提升至≥0.80）；`src/anomaly/`
+  - 小结（2026-08-29）：检测+启发式（拥堵/急停/impact_burst）；ACCIDENT AUC≈0.68（全量）/0.61（小样本30视频），未达 0.80；已修复评估链路并提升启发式 score（运动骤降/静止聚集），打通 运动特征+LogReg 时序模型；`src/anomaly/`
 ### 步骤 8：短时流量预测
 - [x] 目标：预测未来 15/30/60 分钟流量（车流量/出租需求）
 - [x] 数据：NYC TLC 2024 parquet（按时间/区域聚合）

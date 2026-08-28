@@ -1,4 +1,4 @@
-﻿"""视频级时序分类器：用逐帧运动特征的滑动窗口，判断当前帧是否处于事故后。
+"""视频级时序分类器：用逐帧运动特征的滑动窗口，判断当前帧是否处于事故后。
 
 输入：extract_motion_features.py 抽取的 <feats_root>/<split>/<视频名>.npz
 特征（对每帧构造窗口）：
@@ -76,7 +76,7 @@ def main() -> None:
     args = ap.parse_args()
 
     dcfg = Config(load_yaml(args.datasets))
-    meta = pd.read_csv(Path(dcfg["datasets"]["accident_bench"]["path"]) / "metadata-real.csv")
+    meta = pd.read_csv(Path(dcfg["violations"]["accident"]["path"]) / "metadata-real.csv")
     root = Path(args.feats_root)
 
     Xtr, ytr = load_split(root, args.split_train, meta[meta["split_in_distribution"] == args.split_train], args.max_train_videos)

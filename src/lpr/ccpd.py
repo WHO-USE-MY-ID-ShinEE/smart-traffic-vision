@@ -87,8 +87,12 @@ def decode_sequence(seq) -> str:
 
 
 def label_to_ids(label: str) -> list:
-    """车牌字符串（如 '皖AD04079'）-> CTC 标签序列（全局类别 id 列表）。"""
-    assert len(label) == 8, f"绿牌应为 8 字符: {label}"
+    """车牌字符串 -> CTC 标签序列（全局类别 id 列表）。
+
+    支持蓝牌 7 位（省份+字母+5 位）与新能源绿牌 8 位（省份+字母+6 位）。
+    """
+    if len(label) not in (7, 8):
+        raise ValueError(f"车牌应为 7(蓝牌) 或 8(绿牌) 字符: {label}")
     ids = []
     ids.append(1 + PROVINCES.index(label[0]))
     ids.append(1 + N_PROV + LETTERS.index(label[1]))

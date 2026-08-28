@@ -28,3 +28,6 @@ tqdm>=4.66
 # 网页界面与测试
 flask>=3.0
 pytest>=7.0
+
+# 蓝牌/通用车牌识别（HyperLPR，作为 LPRNet 绿牌模型的兜底）
+hyperlpr3>=0.1.3

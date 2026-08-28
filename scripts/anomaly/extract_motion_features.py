@@ -1,4 +1,4 @@
-﻿"""抽取 ACCIDENT 视频的逐帧运动特征（检测无关），供时序分类器训练/评估。
+"""抽取 ACCIDENT 视频的逐帧运动特征（检测无关），供时序分类器训练/评估。
 
 特征（每帧，stride 可调）：
   diff / diff_hi  帧间绝对差均值、高运动像素占比
@@ -49,7 +49,7 @@ def main() -> None:
     args = ap.parse_args()
 
     dcfg = Config(load_yaml(args.datasets))
-    root = Path(dcfg["datasets"]["accident_bench"]["path"])
+    root = Path(dcfg["violations"]["accident"]["path"])
     meta_path = Path(args.meta) if args.meta else root / "metadata-real.csv"
     meta = pd.read_csv(meta_path)
     meta = meta[meta["split_in_distribution"] == args.split].reset_index(drop=True)

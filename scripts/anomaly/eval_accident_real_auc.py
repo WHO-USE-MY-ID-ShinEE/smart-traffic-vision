@@ -1,4 +1,4 @@
-﻿"""在 ACCIDENT 真实集上评估「时序定位」AUC（步骤 7 验收：AUC >= 0.80）。
+"""在 ACCIDENT 真实集上评估「时序定位」AUC（步骤 7 验收：AUC >= 0.80）。
 
 三种打分方式：
 1) 默认：方案 B 启发式帧级异常得分 AnomalyHeuristics.score(tracks)，无需训练。
@@ -52,13 +52,14 @@ def main() -> None:
     ap.add_argument("--max-frames", type=int, default=0, help="每个视频最多处理帧数，0=全部")
     ap.add_argument("--stride", type=int, default=1, help="每隔 N 帧采样一次（提速）")
     ap.add_argument("--smooth", type=int, default=0, help="按 N 帧窗口对得分做移动平均（去抖动），0=不平滑")
+    ap.add_argument("--rel-window", type=int, default=0, help="use score rise vs previous N-frame baseline (accident burst); 0=off")
     ap.add_argument("--weights", default=None, help="ultralytics YOLOv8-cls 权重")
     ap.add_argument("--resnet", default=None, help="torchvision ResNet18 权重（state_dict）")
     ap.add_argument("--fuse", action="store_true", help="分类概率与运动启发式得分 0.5/0.5 融合（需 --resnet 或 --weights）")
     args = ap.parse_args()
 
     dcfg = Config(load_yaml(args.datasets))
-    root = Path(dcfg["datasets"]["accident_bench"]["path"])
+    root = Path(dcfg["violations"]["accident"]["path"])
     meta_path = root / "metadata-real.csv"
     if not meta_path.exists():
         print(f"[错误] 找不到 {meta_path}，请先下载 ACCIDENT 并解压到 {root}")
@@ -92,6 +93,8 @@ def main() -> None:
     skipped = 0
 
     for row in tqdm(meta.itertuples(index=False), total=len(meta), desc="处理视频"):
+        if engine is not None:
+            engine._burst.reset()   # 每个视频前重置运动基线，避免尺寸不匹配
         video = root / row.path
         cap = cv2.VideoCapture(str(video))
         if not cap.isOpened():
@@ -135,6 +138,13 @@ def main() -> None:
                 hi = min(len(v_scores), k + win // 2 + 1)
                 sm.append(sum(v_scores[lo:hi]) / (hi - lo))
             v_scores = sm
+        if args.rel_window > 0 and v_scores:
+            w = args.rel_window
+            rel = []
+            for k in range(len(v_scores)):
+                base = sum(v_scores[max(0, k - w):k]) / max(1, min(k, w))
+                rel.append(max(0.0, v_scores[k] - base))
+            v_scores = rel
         scores.extend(v_scores)
         labels.extend(v_labels)
         if engine is not None:

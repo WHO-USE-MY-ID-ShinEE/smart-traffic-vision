@@ -2,7 +2,7 @@
 
 > 面向接手者。**开始干活前先读**：本文件 → `ROADMAP.md` → `config/datasets.yaml` → `README.md`。
 > 本文件记录"当前状态 + 怎么跑 + 接着做什么"；`ROADMAP.md` 记录进度与验收标准。
-> 最后更新：2026-08-29（网页 v2 完善：估速/每路独立预测/方形截图/双界面，修复 /api/sources 500）
+> 最后更新：2026-08-29（蓝牌 LPR 接入 HyperLPR 兜底 + 异常 AUC 评估链路修复）
 
 ## 1. 项目是什么
 
@@ -18,7 +18,7 @@
 | 4 跨摄跟踪 | ✅ | VeRi mAP=0.692/Rank-1=0.927；MTMC F1=0.614；`runs/tracking/reid/veri_reid_best.pth` |
 | 5 车牌识别 | ✅ | 检测 mAP50=0.984；字符 94.6%/整牌 81.5%；`runs/lpr/detect`+`runs/lpr/recog` |
 | 6 违章识别 | ✅ | 5 类违章；`scripts/infer/run_violation_anomaly.py` |
-| 7 异常检测 | ✅ | 拥堵/急停/impact_burst；ACCIDENT AUC≈0.68（演示验收） |
+| 7 异常检测 | ✅ | 拥堵/急停/impact_burst；ACCIDENT AUC≈0.68（演示，未达0.80）；评估链路已修复 |
 | 8 流量预测 | ✅ | NYC TLC 15min+LSTM；MAE 88.8 vs 基线 602.1（提升 85%）；`runs/traffic_forecast/model.pt` |
 | 9 集成 | ✅ | **Flask 网页多摄像头**（4 视频模拟）+ 跨摄检索；`webapp/server.py` |
 | 10 附加 | ◻ | 停车与资产管理（占位，未开始） |
@@ -77,7 +77,7 @@ python webapp/server.py
 - **每路视频独立短时流量预测**：用该路实时车流量(辆/分)外推 15/30/45/60 分钟（各摄像头互不相同；顶部另保留全局 LSTM 预测 `/api/forecast`）
 - 中文违章/异常信息 + **略大的正方形**小图截图（`/crops/<name>`，96px 以上，含违规/异常车辆小区域）
 - 主/副双界面切换按钮；副界面可拖拽上传视频（不循环），结束后展示总车辆数/总类型直方图/总车流量/未来车流量预测直方图 + 带截图的违章/异常明细
-- 视频A-D 为 4 路本地视频模拟多摄像头（`DEMO_VIDEOS`）：视频D 换成 `test_video/1.mp4` 流动车辆片段（原 ACCIDENT CCTV 空景对验收帮助小）
+- 视频A-D 为 4 路本地视频模拟多摄像头（`DEMO_VIDEOS`）：A/C 保留（CCTV），视频B=`test_video/1.mp4`（密集流动车流）、视频D=`rAqvr6D_CwU_00.mp4`（多车道高速持续车流）
 - 所有 UI 标题不重复出现需求描述括号（如"副界面（单路视频，不循环）"→"副界面"）
 
 ## 6. 关键复现命令
@@ -104,19 +104,22 @@ python -m pytest tests -q
 - 中文路径：OpenCV `imread/imwrite` 不支持中文，存图用 `imencode+tofile`（`src/common/` 已封装）。
 - 违章/异常推理默认 `yolov8n.pt`（COCO 权重，首次运行自动下载）；信号灯权重在 `models/`。
 - `apply_patch` 在 PowerShell 传中文 patch 会失败，改用手写文件或 Python 写文件。
+- **HyperLPR3 在 Windows 初始化报 `PermissionError`**：`down_model_zip` 解压后未关闭 `zipfile.ZipFile` 就 `os.remove`,导致 zip 被占用；已 patch 第三方 `hyperlpr3/.../config/configuration.py`（先 `f.close()` 再删除并容错）。
+- **异常评估脚本跑不动**：曾用 `dcfg["datasets"]["accident_bench"]`，实际 `datasets.yaml` 是 `violations.accident`；且带 BOM 导致 SyntaxError。已统一改为 `violations.accident` 并去除 BOM。
+- **ACCIDENT 跨视频评估**：`MotionBurstDetector` 需逐视频 `reset()`，否则分辨率切换时 `cv2.absdiff` 尺寸不匹配崩溃。
 - **`/api/sources` 曾返回 500**：`make_worker` 传入 `Path(source)`，而 `CameraWorker.status()` 直接塞 `Path` 进 JSON，`jsonify` 无法序列化。修复：`status()` 中 `str(self.source)`。
 
 ## 8. 已知限制（如实告知验收方）
 
-- **车牌识别偏置**：CCPD2020(绿牌/皖)训练，真实多省份/蓝牌识别不可用；网页视频为 CCTV 远景，LPR 触发较少（cam2 已触发 1 次）。如需普查可另接 HyperLPR 或补蓝牌重训（`train_lpr_recognition.py` 支持换数据）。
-- **异常检测 AUC≈0.68**：未达 ROADMAP 的 0.80，但演示巡检（拥堵/急停/撞击瞬间）已跑通；提升需端到端视频时序模型或真实域自训练。
+- **蓝牌/通用车牌**：已接入 HyperLPR 作为 LPRNet(绿牌) 的**兜底**——LPRNet 结果不可信或为空时，自动用 HyperLPR 识别整辆车框，支持蓝牌/黄牌/绿牌；`label_to_ids` 已支持 7 位蓝牌标签。DEMO 为 CCTV 远景，LPR 触发仍较少；若需高精度蓝牌可补 CCPD base 重训（`train_lpr_recognition.py` 支持换数据）。
+- **异常检测 AUC≈0.68（全量）/0.61（小样本30视频）**：未达 ROADMAP 的 0.80。已修复评估脚本（config 路径 `violations.accident`、MotionBurst 逐视频重置、BOM），改进 `AnomalyHeuristics.score()` 加入运动骤降/静止聚集特征并打通 运动特征+LogReg 时序模型（小样本 AUC≈0.62）；仍建议端到端视频时序模型或真实域自训练以冲 0.80。
 - **truck 类 AP 偏低(0.576)**：车辆检测已知短板。
 - **跨摄检索为"相似度排序"演示**：对 ACCIDENT 非同一场景视频，匹配是特征相似度而非真实同一车；真实跨摄请用 VeRi 评测结果（mAP=0.692, F1=0.614）。
 
 ## 9. 下一步建议（可选）
 
 1. 提高异常 AUC≥0.80：端到端视频时序模型，或合成检测器真实域自训练。
-2. 车牌：接入蓝牌/通用 LPR（HyperLPR）或补 CCPD 其他子集重训。
+2. 车牌：蓝牌/通用已用 HyperLPR 兜底接入；如需去掉远景误检/提精度，可补 CCPD base(蓝牌) 重训（`train_lpr_recognition.py` 已支持 7 位）。
 3. 违章行为精细化：手工标定实线/停止线（`config/violation.yaml`）提升准确率。
 4. 性能与部署：4 摄像头并行约 16-22 fps；可加帧率控制/模型量化，或用摄像头输入替代视频源。
 

@@ -124,10 +124,11 @@ class AnomalyHeuristics:
 
     # ---------------- 帧级异常得分（用于 AUC 评估 / 排序） ---------------- 
     def score(self, tracks: list[Track]) -> float:
-        """返回 0~1 的帧级异常得分：急停 + 碰撞重叠 + 车流密度 + 低速程度。
+        """返回 0~1 的帧级异常得分（事故后时序定位）。
 
-        针对 ACCIDENT 时序定位：事故后车辆急停/停住、或两车重叠（碰撞），
-        这几类信号在事故前后区分度最好。
+        特征：急停占比、静止占比、运动骤降(相对历史高位)、碰撞重叠、
+        静止车辆绝对聚集数、车流密度与低速程度。事故后车辆普遍"由动转停"，
+        故强调 sudden_frac / drop_mean / stop_frac。
         """
         veh = [t for t in tracks if self._is_vehicle(t)]
         if not veh:
@@ -139,14 +140,13 @@ class AnomalyHeuristics:
 
         speeds = [math.hypot(*t.velocity(window=3)) for t in veh]
         avg = sum(speeds) / len(speeds)
+        stopped = sum(1 for sp in speeds if sp <= stop_speed)
 
-        # 急停：此前快速移动、当前静止的车辆占比（运动类最强信号）
+        # 急停：此前快速移动、当前静止的车辆占比（事故后最典型）
         sudden = 0
-        stopped = 0
         for t in veh:
             sp = math.hypot(*t.velocity(window=3))
             if sp <= stop_speed:
-                stopped += 1
                 pts = t.centroids
                 if len(pts) >= 4:
                     recent = pts[-6:]
@@ -159,18 +159,36 @@ class AnomalyHeuristics:
         sudden_frac = sudden / len(veh)
         stop_frac = stopped / len(veh)
 
-        # 碰撞重叠：任意两车包围盒最大 IoU（事故帧常有重叠车辆）
+        # 运动骤降：车辆近期速度相对历史高位的下降比例（事故后车流被卡住）
+        drops = []
+        for t in veh:
+            pts = t.centroids
+            if len(pts) < 6:
+                continue
+            sp = math.hypot(*t.velocity(window=3))
+            hs = [distance(pts[k], pts[k + 2]) for k in range(0, len(pts) - 2)]
+            hist_max = max(hs) if hs else 0.0
+            if hist_max >= high_speed:
+                drops.append(max(0.0, min(1.0, (hist_max - sp) / (hist_max + 1e-4))))
+        drop_mean = sum(drops) / len(drops) if drops else 0.0
+
+        # 静止车辆绝对聚集数（>=3 辆停住基本可断定异常）
+        stopped_cluster = min(1.0, stopped / 3.0)
+
+        # 碰撞重叠：任意两车包围盒最大 IoU
         boxes = [t.last_box for t in veh if t.last_box is not None]
         max_iou = 0.0
         for i in range(len(boxes)):
             for j in range(i + 1, len(boxes)):
                 max_iou = max(max_iou, iou(boxes[i], boxes[j]))
+        overlap = min(1.0, max_iou * 2.0)
 
         density = min(1.0, len(veh) / (2.0 * min_vehicles))
         slow = 1.0 if avg <= low_speed else max(0.0, 1.0 - (avg - low_speed) / 10.0)
 
-        score = (0.45 * sudden_frac + 0.25 * stop_frac
-                 + 0.15 * min(1.0, max_iou * 2.0) + 0.15 * (0.5 * density + 0.5 * slow))
+        score = (0.30 * sudden_frac + 0.20 * stop_frac + 0.20 * drop_mean
+                 + 0.10 * overlap + 0.08 * stopped_cluster
+                 + 0.12 * (0.5 * density + 0.5 * slow))
         return round(min(1.0, score), 4)
 
     def _emit(self, type_: str, track_id: int | None, box, conf: float, **meta) -> AnomalyEvent:

@@ -30,6 +30,7 @@ from src.anomaly.heuristics import AnomalyHeuristics
 from src.anomaly.motion import MotionBurstDetector
 from src.common.config import Config, load_yaml
 from src.common.geometry import iou
+from src.lpr.ccpd import PROVINCES
 from src.lpr.recognition import LPRRecognizer
 from src.tracking.reid_model import load_reid_model
 from src.traffic_forecast.forecast import TrafficForecaster
@@ -65,7 +66,7 @@ class CameraWorker:
     """单视频源(单摄像头)推理线程。"""
 
     def __init__(self, cam_id, source, vcfg, acfg, vehicle_det, light_det, lpr_det, lpr_rec,
-                 reid_model=None, loop=True):
+                 reid_model=None, loop=True, lpr_blue=None):
         self.cam_id = cam_id
         self.source = source
         self.vcfg = vcfg
@@ -74,6 +75,7 @@ class CameraWorker:
         self.light_det = light_det
         self.lpr_det = lpr_det
         self.lpr_rec = lpr_rec
+        self.lpr_blue = lpr_blue
         self.reid_model = reid_model
         self.loop = loop
         self.tracker = IoUTracker(
@@ -144,9 +146,35 @@ class CameraWorker:
                 plate = self.lpr_rec.recognize(crop)
             except Exception:
                 plate = ""
+            # 蓝牌/通用兜底：LPRNet 结果不可信或为空时用 HyperLPR 重识别整辆车框
+            if not self._plate_plausible(plate) and self.lpr_blue is not None:
+                plate = self._hyper_plate(roi)
             if plate:
                 plates[tr.id] = plate
         return plates
+
+    @staticmethod
+    def _plate_plausible(plate: str) -> bool:
+        """是否像中国合法车牌：蓝牌7位/绿牌8位，首字符为省份汉字。"""
+        if not plate:
+            return False
+        if len(plate) not in (7, 8):
+            return False
+        if plate[0] not in PROVINCES:
+            return False
+        return True
+
+    def _hyper_plate(self, roi):
+        if roi is None or roi.size == 0 or self.lpr_blue is None:
+            return ""
+        try:
+            res = self.lpr_blue(roi)
+            if not res:
+                return ""
+            best = max(res, key=lambda r: float(r[1]))
+            return str(best[0])
+        except Exception:
+            return ""
 
     def _speed_kmh(self, tr, fps):
         vx, vy = tr.velocity(window=3)
@@ -367,6 +395,13 @@ def build_app():
     lpr_det = Detector("runs/lpr/detect/weights/best.pt", device=m.get("device", ""), conf=0.3, iou=0.5)
     lpr_rec = LPRRecognizer("runs/lpr/recog/best.pt", device="cpu")
     try:
+        from hyperlpr3 import LicensePlateCatcher
+        lpr_blue = LicensePlateCatcher()
+        print("[lpr] HyperLPR 蓝牌/通用车牌后端已加载")
+    except Exception as exc:
+        lpr_blue = None
+        print("[lpr] HyperLPR 不可用:", exc)
+    try:
         reid_model = load_reid_model(ROOT / "runs/tracking/reid/veri_reid_best.pth",
                                      device="cuda" if torch.cuda.is_available() else "cpu")
         reid_model.eval()
@@ -382,7 +417,8 @@ def build_app():
                         conf=float(d.get("vehicle_conf", 0.25)), iou=float(d.get("iou", 0.45)))
         ldet = Detector(m["traffic_light"], device=m.get("device", ""),
                         conf=float(d.get("light_conf", 0.25)), iou=float(d.get("iou", 0.45))) if m.get("traffic_light") else None
-        return CameraWorker(cam_id, Path(source), vcfg, acfg, vdet, ldet, lpr_det, lpr_rec, reid_model, loop=loop)
+        return CameraWorker(cam_id, Path(source), vcfg, acfg, vdet, ldet, lpr_det, lpr_rec,
+                            reid_model, loop=loop, lpr_blue=lpr_blue)
 
     @app.route("/")
     def index():
