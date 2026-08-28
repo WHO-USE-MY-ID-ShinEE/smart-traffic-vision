@@ -1,0 +1,57 @@
+# 数据集路径统一配置（相对项目根目录）
+datasets_root: datasets
+
+vehicle_detection:
+  coco:
+    path: datasets/vehicle_detection/coco
+    train_images: datasets/vehicle_detection/coco/train2017   # 118,287 张
+    val_images: datasets/vehicle_detection/coco/val2017       # 5,000 张
+    annotations: datasets/vehicle_detection/coco/annotations  # instances_*.json
+    note: COCO 2017，车辆相关类 car/truck/bus 用于 YOLO 车辆检测主训练
+  kaggle_car:
+    path: datasets/vehicle_detection/kaggle_car_detection/data
+    train_images: datasets/vehicle_detection/kaggle_car_detection/data/training_images  # 1,001 张
+    test_images: datasets/vehicle_detection/kaggle_car_detection/data/testing_images    # 175 张
+    note: Kaggle 车辆检测集（单一 car 类别）
+  signal:
+    path: datasets/vehicle_detection/signal_detection
+    train: datasets/vehicle_detection/signal_detection/train       # 14,000 张
+    val: datasets/vehicle_detection/signal_detection/val           # 2,000 张
+    annotations: datasets/vehicle_detection/signal_detection/annotations
+    note: AI Studio 交通信号灯检测（COCO 格式，rect_eye/sphere_eye/box_eye）
+
+vehicle_tracking:
+  veri:
+    path: datasets/vehicle_tracking/veri/VeRi
+    train: datasets/vehicle_tracking/veri/VeRi/image_train   # 37,778 张
+    test: datasets/vehicle_tracking/veri/VeRi/image_test     # 11,579 张
+    query: datasets/vehicle_tracking/veri/VeRi/image_query   # 1,678 张
+    note: VeRi MTMC 车辆重识别数据集，训练 ReID 模型用于跨摄像头跟踪
+
+lpr:
+  ccpd:
+    path: datasets/lpr/ccpd/CCPD2020
+    train: datasets/lpr/ccpd/CCPD2020/ccpd_green/train  # 5,769 张
+    val: datasets/lpr/ccpd/CCPD2020/ccpd_green/val      # 1,001 张
+    test: datasets/lpr/ccpd/CCPD2020/ccpd_green/test    # 5,006 张
+    note: CCPD2020 新能源绿牌，用于中国车牌检测+识别训练
+
+violations:
+  accident:
+    path: datasets/violations/accident
+    real_videos: datasets/violations/accident/real_videos
+    synthetic_videos: datasets/violations/accident/synthetic_videos
+    metadata_real: datasets/violations/accident/metadata-real.csv
+    metadata_synthetic: datasets/violations/accident/metadata-synthetic.csv
+    classes: datasets/violations/accident/annotation_classes.yaml
+    note: ACCIDENT 基准（事故/非事故分类），同时作为违章与异常检测数据
+
+anomaly:
+  accident:
+    path: datasets/violations/accident
+    note: 复用 ACCIDENT（事故/拥堵），全时段自动巡检
+
+traffic_flow:
+  nyc_tlc:
+    path: datasets/traffic_flow/nyc_tlc
+    note: NYC TLC 2024 全年 12 个月 parquet（yellow_tripdata_2024-*.parquet）

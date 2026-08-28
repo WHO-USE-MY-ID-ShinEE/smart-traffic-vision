@@ -1,0 +1,21 @@
+# Data stays local, never commit datasets or model weights.
+VeRi/
+datasets/
+*.pt
+runs/
+*.zip
+*.tar
+*.gz
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.ipynb_checkpoints/
+.pytest_cache/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,104 @@
+# ============================================================
+# 违章行为识别模块配置（src/violation）
+# 五种违章：闯红灯 red_light / 逆行 wrong_way / 违停 illegal_parking / 压实线 lane_crossing / 事故 accident
+# 默认“视频通用模式”：无需手工标定场景，直接对离线视频检测。
+# ============================================================
+
+video:
+  source: ""            # 视频路径，或摄像头索引（如 "0"）
+  output: "outputs/violation_demo.mp4"
+  show: false           # 是否实时弹窗显示
+  max_frames: 0         # 处理帧数上限，0 表示全部
+  save_frames: true    # 是否把“检出违章”的那几帧单独存成图片
+  frames_out: "D:/data/frames"   # 违章帧输出目录
+
+models:
+  vehicle: "yolov8n.pt"                     # 车辆检测权重（COCO 预训练；步骤7 AUC 实测更优）
+  # 备选：models/vehicle_synthetic.pt（合成集训练 mAP50=0.797，检测覆盖率更高）                     # 车辆检测权重（COCO 预训练，首次运行自动下载）
+  traffic_light: "models/traffic_light_s2tld.pt"   # 信号灯检测权重（S2TLD 微调）
+  device: ""                                # 留空 = 自动选择（有 CUDA 用 cuda）
+
+detection:
+  vehicle_conf: 0.25
+  light_conf: 0.35              # 信号灯置信度（0.35 减少红色牌子等弱误检）
+  iou: 0.45
+  light_max_area_ratio: 0.02    # 信号灯框面积占比上限（排除广告牌等大面积红色区域）
+  light_min_aspect: 0.3         # 信号灯框最小宽高比
+  light_max_aspect: 4.0         # 信号灯框最大宽高比
+  light_max_center_y_ratio: 0.6 # 信号灯中心必须在画面上 60% 内（排除路边低处红色牌子）
+  vehicle_classes: [2, 3, 5, 7]             # COCO：2=car 3=motorcycle 5=bus 7=truck
+  light_classes: ["red", "green", "yellow"] # 用于状态判定（S2TLD 类别）
+
+tracking:
+  max_age: 30          # 目标丢失后保留帧数
+  min_hits: 3          # 轨迹稳定前最少命中帧数
+  iou_threshold: 0.3   # 相邻帧匹配 IoU 阈值
+
+# 信号灯状态估计
+traffic_light:
+  state_window: 5      # 平滑窗口（多数表决帧数）
+  red_class: "red"
+  yellow_class: "yellow"
+  green_class: "green"
+
+# 闯红灯规则
+red_light:
+  enabled: true
+  auto: true                    # 通用模式：无需停止线，检测“红灯时持续朝红灯方向行驶”
+  min_cross_speed: 3.0          # 判违规的最小行驶速度（像素/帧）
+  approach_angle: 45            # 车辆运动方向与“指向红灯方向”的最大夹角（度）
+  min_frames: 5                 # 连续满足帧数
+  # 手工模式（可选）：配置 approaches 后 auto 自动失效
+  approaches: []
+  #   - id: "north"
+  #     stop_line: [[400, 500], [900, 500]]
+  #     light_roi: [500, 100, 800, 300]
+  #     direction: [0, -1]
+
+# 逆行规则
+wrong_way:
+  enabled: true
+  direction: "auto"             # "auto" 自动推断车道方向（支持双向）；或填 [x,y] 手工指定
+  warmup_frames: 30             # 方向推断所需的最少运动样本帧数
+  angle_threshold: 135          # 速度方向与允许方向夹角阈值（度，越大越宽松；135 减少转弯/变道误报）
+  min_frames: 8                 # 连续满足帧数（越大越严格，减少误报）
+  min_displacement: 30.0        # 最小位移（像素，越大越严格）
+  minority_ratio: 0.3           # 被标方向在所在半车道内同向流量占比 >= 该值则不判逆行（避免整片误报）
+  minority_angle: 60            # “同向”判定夹角（度）：速度方向相差 <= 该值视为同向
+  flow_window: 150              # 车道方向推断只用最近 N 帧流量（场景变化自动适应，避免跨场景集体误判）
+
+# 违停规则
+illegal_parking:
+  enabled: true
+  park_speed: 1.0            # 判定为“静止”的速度阈值（像素/帧）
+  park_frames: 30            # 连续静止帧数
+  moving_speed: 3.0          # 场景“仍在流动”的车速阈值（像素/帧）
+  flow_ratio: 0.3            # 流动车辆占比阈值（≥ 该比例视为场景整体在流动）
+
+# 压实线 / 越线规则（含虚实线区分：虚线/无标线不判压实线）
+lane_crossing:
+  enabled: true
+  min_speed: 3.0             # 越线所需的最小位移（像素/帧）
+  check_solid: true          # 越线处检查标线为实线才判（虚线/无线视为合法变道）
+  solid_threshold: 0.85      # 实线判定阈值（0.85 更保守：只有明显连续实线才判，减少虚线误判）
+  # 手工标定实线（推荐，最可靠）：填一条或多条实线线段 [[x1,y1],[x2,y2]]
+  # 配置后只判断车辆是否压这些线段，不再依赖自动虚实线启发式。
+  lines: []
+  #   - [[400, 300], [900, 300]]
+
+# 事故规则
+accident:
+  enabled: true
+  collision_enabled: false      # 框重叠碰撞：货车/大车路过误报多，默认关闭；事故靠急停/急转/撞击瞬间
+  overlap_iou: 0.5              # 两车包围盒重叠 IoU 阈值（开启碰撞时生效）
+  overlap_frames: 4             # 连续重叠帧数（开启碰撞时生效）
+  sudden_stop_speed: 1.0        # 骤停速度阈值（像素/帧）
+  stop_frames: 12               # 骤停持续帧数（越小越快检出）
+  min_speed_before_stop: 5.0    # 骤停前需要达到过的最小速度
+  turn_angle: 100               # 急转检测：速度方向短时变化角度阈值（度，≥100 近乎反向才判，避免正常变道误报）
+  turn_min_speed: 12.0          # 急转检测：转向时最小速度（像素/帧，排除低速转弯）
+  turn_frames: 1                # 急转满足帧数（1 = 检测到即报，最快）
+
+log:
+  level: "INFO"
+  events_out: "outputs/violation_events.json"

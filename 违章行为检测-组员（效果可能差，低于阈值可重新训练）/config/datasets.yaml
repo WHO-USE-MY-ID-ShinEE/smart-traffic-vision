@@ -1,0 +1,45 @@
+# ============================================================
+# 智慧交通系统 —— 数据集统一配置
+# 所有数据不入 git，路径统一在此维护；${root} 会替换为下方 root。
+# 说明：按你本机实际存放位置修改 root（绝对路径或相对项目根的路径）。
+# ============================================================
+
+root: "D:/data"
+
+datasets:
+  vehicle:
+    name: "COCO"
+    task: "车辆检测"
+    path: "${root}/vehicle/coco"
+    source: "https://cocodataset.org/"
+    format: "coco"
+    classes: ["car", "motorcycle", "bus", "truck"]
+    note: "车辆检测默认使用 COCO 预训练的 YOLO 权重（yolov8n.pt），无需额外下载标注；如需微调再下载对应子集。"
+
+  traffic_light:
+    name: "S2TLD"
+    task: "信号灯检测"
+    path: "${root}/traffic_light/s2tld"
+    source: "https://huggingface.co/datasets/yangxue/S2TLD"
+    mirror: "https://pan.baidu.com/s/1pUSu_f_AWp1Kww3D3koh3g (提取码 zotv)"
+    format: "voc"
+    classes: ["red", "green", "yellow", "off", "wait_on"]
+    note: "5,786 张图像，5 类（红/绿/黄/灭/等待），14,130 个实例，用于训练信号灯检测器。"
+
+  accident:
+    name: "Accident Detection From CCTV Footage"
+    task: "事故检测"
+    path: "${root}/accident/cctv_accident"
+    source: "https://www.kaggle.com/datasets/ckay16/accident-detection-from-cctv-footage"
+    kaggle_slug: "ckay16/accident-detection-from-cctv-footage"
+    format: "image_classification"
+    classes: ["accident", "non_accident"]
+    note: "CCTV 交通事故/非事故帧，已划分 train/test/val；用于事故规则的验证，以及可选的事故分类模型训练。"
+  accident_bench:
+    name: "ACCIDENT Benchmark"
+    task: "anomaly_detection (temporal localization / collision type)"
+    path: "${root}/ac"
+    source: "https://www.kaggle.com/datasets/picekl/accident"
+    format: "video + csv"
+    classes: ["rear-end", "head-on", "t-bone", "sideswipe", "single"]
+    note: "2027 real CCTV clips + 2211 CARLA synthetic; metadata-real.csv has accident_frame / center / collision type / splits."

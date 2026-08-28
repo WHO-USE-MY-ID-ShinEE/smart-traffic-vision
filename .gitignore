@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# 数据与权重（体积大，不入库）
+datasets/
+*.pt
+*.pth
+*.onnx
+*.log
+
+# 训练输出与缓存
+runs/
+outputs/
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+
+# Ultralytics 本地配置与权重缓存
+.ultralytics/

@@ -1,0 +1,20 @@
+# 所有数据集路径统一从这里读取；相对路径基于项目根目录解析。
+datasets:
+  veri:
+    name: VeRi
+    root: ./VeRi
+    image_train: ./VeRi/image_train
+    image_test: ./VeRi/image_test
+    image_query: ./VeRi/image_query
+    train_label: ./VeRi/train_label.xml
+    test_label: ./VeRi/test_label.xml
+    name_train: ./VeRi/name_train.txt
+    name_test: ./VeRi/name_test.txt
+    name_query: ./VeRi/name_query.txt
+    test_track: ./VeRi/test_track.txt
+    gt_index: ./VeRi/gt_index.txt
+    jk_index: ./VeRi/jk_index.txt
+    camera_ids: ./VeRi/camera_ID.txt
+    camera_dist: ./VeRi/camera_Dist.txt
+    list_color: ./VeRi/list_color.txt
+    list_type: ./VeRi/list_type.txt

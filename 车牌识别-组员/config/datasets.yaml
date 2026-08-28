@@ -1,0 +1,23 @@
+# 全局数据集路径配置（唯一配置来源，脚本一律从这里读取，不硬编码路径）
+# 路径相对于仓库根目录（本机：/Users/lijiahao/Desktop/实习项目1）
+
+lpr:
+  # CCPD2020 原始数据（文件名自带标注：bbox + 字符）
+  raw:
+    root: datasets/ccpd2020
+    train: datasets/ccpd2020/train
+    val: datasets/ccpd2020/val
+    test: datasets/ccpd2020/test
+
+  # 派生数据：YOLO 车牌检测格式（labels/ + dataset.yaml）
+  yolo:
+    root: datasets/lpr/yolo
+    images: datasets/lpr/yolo/images
+    labels: datasets/lpr/yolo/labels
+    dataset_yaml: datasets/lpr/yolo/dataset.yaml
+
+  # 派生数据：车牌识别裁剪图 + 标签
+  recognition:
+    root: datasets/lpr/recognition
+    crops: datasets/lpr/recognition/crops
+    labels_csv: datasets/lpr/recognition/labels.csv

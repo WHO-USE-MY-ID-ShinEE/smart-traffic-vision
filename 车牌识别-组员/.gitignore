@@ -1,0 +1,11 @@
+# 数据与运行产物不入 git（项目约定）
+datasets/
+runs/
+outputs/
+*.pt
+.ultralytics/
+.mplconfig/
+__pycache__/
+*.pyc
+.DS_Store
+.ipynb_checkpoints/

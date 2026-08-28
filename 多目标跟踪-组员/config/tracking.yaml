@@ -1,0 +1,42 @@
+reid:
+  backbone: resnet50
+  pretrained: true
+  height: 256
+  width: 128
+  feature_dim: 512
+  batch_size: 64
+  num_instances: 4
+  val_ratio: 0.1
+  epochs: 60
+  lr: 0.00035
+  weight_decay: 0.0005
+  warmup_epochs: 5
+  use_amp: true
+  val_every: 5
+  num_workers: 0
+  seed: 42
+  output_dir: ./runs/tracking/reid
+  checkpoint_name: veri_reid_best.pth
+  save_every: 5
+
+detector:
+  model_path: ./runs/detection/yolov8s_vehicle/weights/best.pt
+  conf: 0.35
+  iou: 0.7
+  classes: [0, 1, 2]
+  imgsz: 640
+
+tracker:
+  type: bytetrack  # bytetrack | botsort
+  track_thresh: 0.5
+  match_thresh: 0.8
+  min_box_area: 100
+  max_time_lost: 30
+  max_feature_history: 50
+  new_track_thresh: 0.6
+
+mtmc:
+  link_threshold: 0.35
+  camera_prior_weight: 0.2
+  batch_size: 64
+  max_tracklets: null
