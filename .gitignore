@@ -22,3 +22,6 @@ Thumbs.db
 
 # Ultralytics 本地配置与权重缓存
 .ultralytics/
+
+# 临时备份
+*.bak

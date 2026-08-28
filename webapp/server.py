@@ -42,7 +42,7 @@ DEMO_VIDEOS = [
     "datasets/violations/accident/real_videos/-2UPLUV7JLg_00.mp4",
     "datasets/violations/accident/real_videos/-9oifpjUxxM_00.mp4",
     "datasets/violations/accident/real_videos/-AztVDZ6cEE_00.mp4",
-    "datasets/violations/accident/real_videos/-gbcp_G6NAE_00.mp4",
+    "test_video/1.mp4",   # 视频D：原 -gbcp_G6NAE_00.mp4 车流不流动，换成流动车辆视频
 ]
 MAIN_CAMS = len(DEMO_VIDEOS)
 SUB_CAM = 100
@@ -96,6 +96,9 @@ class CameraWorker:
         self.cum_vehicle_ids = set()
         self.cum_vehicles = 0
         self.cum_type_hist = Counter()
+        self.cur_flow = 0.0          # 当前车流量(辆/分钟，最近60秒新增车辆数)
+        self.flow_times = deque()    # 新车辆首次进入的时间戳
+        self.forecast_cache = {}     # 本路视频的短时流量预测(每路独立)
         self.frame_count = 0
         self.fps = 0.0
         self.state = "starting"
@@ -153,11 +156,19 @@ class CameraWorker:
         if not bbox or len(bbox) != 4:
             return None
         x1, y1, x2, y2 = (int(v) for v in bbox)
-        x1, y1 = max(0, x1), max(0, y1)
-        x2, y2 = min(frame.shape[1], x2), min(frame.shape[0], y2)
-        if x2 - x1 < 8 or y2 - y1 < 8:
+        H, W = frame.shape[:2]
+        w, h = x2 - x1, y2 - y1
+        if w < 8 or h < 8:
             return None
-        crop = frame[y1:y2, x1:x2]
+        # 以车辆框为中心，裁一个略大的正方形（放大截图，便于观察违规/异常小区域）
+        cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+        side = int(max(w, h) * 1.4)
+        side = max(side, 96)
+        side = min(side, W, H)
+        nx1 = int(max(0, min(cx - side / 2, W - side)))
+        ny1 = int(max(0, min(cy - side / 2, H - side)))
+        nx2, ny2 = nx1 + side, ny1 + side
+        crop = frame[ny1:ny2, nx1:nx2]
         name = f"{self.cam_id}_{tag}_{self.frame_count}_{extra}.jpg"
         try:
             ok, buf = cv2.imencode(".jpg", crop)
@@ -256,7 +267,16 @@ class CameraWorker:
                     if tr.id not in self.cum_vehicle_ids:
                         self.cum_type_hist[tr.name] += 1
                         self.cum_vehicle_ids.add(tr.id)
+                        self.flow_times.append(ts)
                 self.cum_vehicles = len(self.cum_vehicle_ids)
+                # 剔除 60 秒之前进入的车辆，剩余数即为"辆/分钟"当前车流量
+                cutoff = ts - 60.0
+                while self.flow_times and self.flow_times[0] < cutoff:
+                    self.flow_times.popleft()
+                self.cur_flow = float(len(self.flow_times))
+                # 每路独立短时流量预测: 用当前车流量(辆/分)外推 15/30/45/60 分钟
+                self.forecast_cache = {"forecast": {m: round(self.cur_flow * m, 1) for m in (15, 30, 45, 60)},
+                                       "freq": "per_video"}
 
             red_ids = set(); yellow_ids = set()
             for e in v_events:
@@ -332,7 +352,7 @@ class CameraWorker:
         return {"cam": self.cam_id, "state": self.state, "fps": round(self.fps, 1),
                 "frames": self.frame_count, "events": len(self.events),
                 "vehicles": self.cur_vehicles, "cum": self.cum_vehicles, "cum_types": dict(self.cum_type_hist),
-                "types": self.type_hist, "finished": self.finished, "source": self.source}
+                "types": self.type_hist, "finished": self.finished, "source": str(self.source)}
 
 
 def ViolationDict(etype, cn, tid, plate, crop):
@@ -395,9 +415,10 @@ def build_app():
         with w._lock:
             data = {"cam": w.cam_id, "vehicles": w.cur_vehicles, "types": dict(w.type_hist),
                     "cum": w.cum_vehicles, "cum_types": dict(w.cum_type_hist), "frames": w.frame_count, "fps": round(w.fps, 1),
+                    "cur_flow": round(w.cur_flow, 1),
                     "state": w.state, "finished": w.finished,
                     "violations": list(w.violations)[-50:], "anomalies": list(w.anomalies)[-50:],
-                    "forecast": forecast_cache}
+                    "forecast": w.forecast_cache}
         return jsonify(data)
 
     @app.route("/api/upload", methods=["POST"])

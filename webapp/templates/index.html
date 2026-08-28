@@ -19,12 +19,12 @@
   .stepi { text-align:center; }
   .stepi .v { font-size:24px; font-weight:700; color:#ffd166; }
   .stepi .l { font-size:12px; color:#8ea3bf; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(560px,1fr)); gap:22px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(720px,1fr)); gap:22px; }
   .cam { background:#101d2c; border:1px solid #24384f; border-radius:14px; overflow:hidden; }
   .cam .head { display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:#0b1622; font-size:14px; }
   .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; background:#6b7b8d; }
   .dot.running { background:#22c55e; }
-  .cam img { width:100%; height:340px; object-fit:cover; background:#000; }
+  .cam img { width:100%; height:460px; object-fit:cover; background:#000; }
   .stats { display:flex; gap:18px; padding:10px 14px; font-size:13px; flex-wrap:wrap; }
   .statitem { background:#17293b; border-radius:8px; padding:6px 12px; }
   .statitem b { color:#ffd166; }
@@ -33,6 +33,12 @@
   .hbar .k { width:82px; color:#9fb3c8; }
   .hbar .track { flex:1; background:#1b2d40; border-radius:6px; height:12px; overflow:hidden; }
   .hbar .fill { height:100%; background:#2f9e6e; }
+  .fchist { display:flex; align-items:flex-end; height:132px; gap:10px; padding:4px 14px 10px; }
+  .fstep { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; min-width:0; }
+  .fbar { width:100%; max-width:64px; background:linear-gradient(#4aa3ff,#2b6cb0); border-radius:6px 6px 0 0; }
+  .fv { font-size:12px; color:#ffd166; font-weight:700; margin-top:4px; }
+  .fl { font-size:11px; color:#8ea3bf; margin-top:2px; }
+  .hlabel { font-size:12px; color:#7f9bb8; margin-bottom:4px; }
   .eventsbox { padding:0 14px 12px; }
   .eventsbox h3 { margin:8px 0 6px; font-size:13px; color:#8ea3bf; }
   .evt { background:#17293b; border-radius:8px; padding:6px 10px; margin:4px 0; font-size:12px; display:flex; align-items:center; gap:8px; }
@@ -57,22 +63,23 @@
 </header>
 <main>
   <div id="mainview">
-    <div class="panel"><h2>未来车流量预测（横轴=时间 / 纵轴=车辆数）</h2><div class="forecast-steps" id="forecast"></div></div>
+    <div class="panel"><h2>未来车流量预测</h2><div class="forecast-steps" id="forecast"></div></div>
     <div style="margin-bottom:14px"><button onclick="restartAll()">启动/重启所有摄像头</button> <span id="hint" style="color:#8ea3bf;font-size:12px;margin-left:8px"></span></div>
     <div class="grid" id="grid"></div>
   </div>
 
   <div id="subview" style="display:none">
     <div class="panel">
-      <h2>副界面（单路视频，不循环）</h2>
+      <h2>副界面</h2>
       <div class="drop" id="drop">把本地视频文件拖到这里，或点击选择文件（mp4/avi/mov/mkv）</div>
       <input type="file" id="file" accept=".mp4,.avi,.mov,.mkv" style="display:none">
       <img id="subimg" src="/stream/100" alt="sub stream" style="display:none">
       <div class="stats" id="substats"></div>
       <div class="hist" id="subhist"></div>
+      <div class="hist"><div class="hlabel">未来车流量预测</div><div class="fchist" id="subfcst"></div></div>
     </div>
-    <div class="panel"><h2>违规车辆（中文）</h2><div class="eventsbox" id="subviol"></div></div>
-    <div class="panel"><h2>异常车辆（中文）</h2><div class="eventsbox" id="subanom"></div></div>
+    <div class="panel"><h2>违规车辆</h2><div class="eventsbox" id="subviol"></div></div>
+    <div class="panel"><h2>异常车辆</h2><div class="eventsbox" id="subanom"></div></div>
   </div>
 </main>
 
@@ -87,8 +94,11 @@ function setView(v){ USE_MAIN = v==="main"; document.getElementById("mainview").
   document.getElementById("btn-main").classList.toggle("active",USE_MAIN); document.getElementById("btn-sub").classList.toggle("active",!USE_MAIN);
 }
 
-function renderForecast(fc){ const el=document.getElementById("forecast"); el.innerHTML=""; (FORECAST_KEYS).forEach(m=>{ const s=document.createElement("div"); s.className="stepi";
-  s.innerHTML=`<div class="v">${fc[m]??"—"}</div><div class="l">${m} 分钟</div>`; el.appendChild(s); }); }
+function getFc(d){ const f=(d||{}).forecast; if(f && typeof f==="object" && (f[15]!==undefined||f[30]!==undefined||f[45]!==undefined||f[60]!==undefined)) return f; return (f&&typeof f==="object")? f : (f||d||{}); }
+function renderForecast(fc, container){ const el=container || document.getElementById("forecast"); el.innerHTML=""; const keys=FORECAST_KEYS.filter(m=>fc[m]!==undefined && fc[m]!==null); const maxV=Math.max(1,...keys.map(m=>Number(fc[m]||0)));
+  if(!keys.length){ el.innerHTML="<div style='color:#5a6b7d'>暂无预测</div>"; return; }
+  keys.forEach(m=>{ const v=Number(fc[m]||0); const h=Math.max(6, Math.round(v/maxV*96)); const s=document.createElement("div"); s.className="fstep";
+    s.innerHTML=`<div class="fv">${v}</div><div class="fbar" style="height:${h}px"></div><div class="fl">${m}分钟</div>`; el.appendChild(s); }); }
 
 function renderTypeHist(h, container){ const keys=Object.keys(h||{}); const tot=Object.values(h||{}).reduce((a,b)=>a+b,0)||1; container.innerHTML="";
   ["car","bus","truck","motorcycle"].forEach(k=>{ const v=h[k]||0; if(v===0) return; const row=document.createElement("div"); row.className="hbar";
@@ -105,23 +115,26 @@ function buildGrid(){ const g=document.getElementById("grid"); for(let i=0;i<MAI
     <img id="img-${i}" src="/stream/${i}">
     <div class="stats" id="stats-${i}"></div>
     <div class="hist" id="hist-${i}"></div>
-    <div class="eventsbox"><h3>违规车辆（中文）</h3><div id="viol-${i}"></div><h3>异常车辆（中文）</h3><div id="anom-${i}"></div></div>`; g.appendChild(c); } }
+    <div class="hist"><div class="hlabel">未来车流量预测</div><div class="fchist" id="fcst-${i}"></div></div>
+    <div class="eventsbox"><h3>违规车辆</h3><div id="viol-${i}"></div><h3>异常车辆</h3><div id="anom-${i}"></div></div>`; g.appendChild(c); } }
 
-function refreshStatus(){ fetch("/api/sources").then(r=>r.json()).then(d=>{ (d.main||[]).forEach(s=>{ const el=document.getElementById("st-"+s.cam); if(el) el.textContent=`${s.state} · ${s.fps}fps · ${s.frames}帧`; const dot=document.getElementById("dot-"+s.cam); if(dot) dot.className="dot "+(s.state==="running"?"running":""); if(s.cam<MAIN_CAMS){ const st=document.getElementById("stats-"+s.cam); if(st) st.innerHTML=`<div class="statitem">车辆数 <b>${s.vehicles}</b></div><div class="statitem">车流量(累计) <b>${s.cum}</b></div>`; const hs=document.getElementById("hist-"+s.cam); if(hs) renderTypeHist(s.types, hs); } }); }).catch(()=>{}); }
+function refreshStatus(){ fetch("/api/sources").then(r=>r.json()).then(d=>{ (d.main||[]).forEach(s=>{ const el=document.getElementById("st-"+s.cam); if(el) el.textContent=`${s.state} · ${s.fps}fps · ${s.frames}帧`; const dot=document.getElementById("dot-"+s.cam); if(dot) dot.className="dot "+(s.state==="running"?"running":""); if(s.cam<MAIN_CAMS){ const st=document.getElementById("stats-"+s.cam); if(st) st.innerHTML=`<div class="statitem">车辆数 <b>${s.vehicles}</b></div><div class="statitem">当前车流量 <b>${(s.cur_flow??0).toFixed(0)}</b>辆/分</div><div class="statitem">累计车流量 <b>${s.cum}</b></div>`; const hs=document.getElementById("hist-"+s.cam); if(hs) renderTypeHist(s.types, hs); } }); }).catch(()=>{}); }
 
-function refreshStats(i){ fetch("/api/stats/"+i).then(r=>r.json()).then(d=>{ if(d.error) return; const st=document.getElementById("stats-"+i); if(st) st.innerHTML=`<div class="statitem">车辆数 <b>${d.vehicles}</b></div><div class="statitem">车流量(累计) <b>${d.cum}</b></div><div class="statitem">fps <b>${d.fps}</b></div>`;
+function refreshStats(i){ fetch("/api/stats/"+i).then(r=>r.json()).then(d=>{ if(d.error) return; const st=document.getElementById("stats-"+i); if(st) st.innerHTML=`<div class="statitem">车辆数 <b>${d.vehicles}</b></div><div class="statitem">当前车流量 <b>${(d.cur_flow??0).toFixed(0)}</b>辆/分</div><div class="statitem">累计车流量 <b>${d.cum}</b></div><div class="statitem">fps <b>${d.fps}</b></div>`;
   const hs=document.getElementById("hist-"+i); if(hs) renderTypeHist(d.types, hs);
+  const fcst=document.getElementById("fcst-"+i); if(fcst) renderForecast(getFc(d), fcst);
   renderEvents(d.violations,"violation",document.getElementById("viol-"+i)); renderEvents(d.anomalies,"anomaly",document.getElementById("anom-"+i)); }).catch(()=>{}); }
 
-function refreshForecast(){ fetch("/api/forecast").then(r=>r.json()).then(d=>renderForecast(d.forecast||{})).catch(()=>{}); }
+function refreshForecast(){ fetch("/api/forecast").then(r=>r.json()).then(d=>renderForecast(getFc(d))).catch(()=>{}); }
 
 async function restartAll(){ try{ const r=await fetch("/api/start",{method:"POST"}); const d=await r.json(); document.getElementById("hint").textContent="已启动 "+d.started+" 个摄像头"; }catch(e){ document.getElementById("hint").textContent="启动失败"; } }
 
 function refreshSub(){ const img=document.getElementById("subimg"); if(!img) return; const box=document.getElementById("substats"); const hs=document.getElementById("subhist");
   fetch("/api/stats/100").then(r=>r.json()).then(d=>{ if(d.error){ if(box) box.innerHTML="<div style='color:#f66'>尚未上传视频</div>"; return; }
     img.style.display="block";
-    if(box) box.innerHTML=`<div class="statitem">总车辆数 <b>${d.cum}</b></div><div class="statitem">总车流量 <b>${d.cum}</b></div><div class="statitem">播放帧数 <b>${d.frames}</b></div>${d.finished?"<div class='statitem' style='color:#7fd0ff'>已播放结束</div>":""}`;
+    if(box) box.innerHTML=`<div class="statitem">当前车辆数 <b>${d.vehicles}</b></div><div class="statitem">车辆数量总数 <b>${d.cum}</b></div><div class="statitem">当前车流量 <b>${(d.cur_flow??0).toFixed(0)}</b>辆/分</div><div class="statitem">播放帧数 <b>${d.frames}</b></div>${d.finished?"<div class='statitem' style='color:#7fd0ff'>已播放结束</div>":""}`;
     if(hs) renderTypeHist(d.cum_types&&Object.keys(d.cum_types).length? d.cum_types:d.types, hs);
+    const sfcst=document.getElementById("subfcst"); if(sfcst) renderForecast(getFc(d), sfcst);
     renderEvents(d.violations,"violation",document.getElementById("subviol")); renderEvents(d.anomalies,"anomaly",document.getElementById("subanom")); }).catch(()=>{}); }
 
 async function uploadFile(file){ if(!file) return; const fd=new FormData(); fd.append("file",file);
