@@ -2,109 +2,141 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>智慧交通系统 · 多摄像头监控</title>
+<title>智慧交通系统 · 智能监控</title>
 <style>
-  * { box-sizing: border-box; }
-  body { margin:0; font-family:"Segoe UI",Arial,"Microsoft YaHei",sans-serif; background:#0f1720; color:#e5e7eb; }
-  header { padding:18px 26px; background:#111c2b; border-bottom:1px solid #1f2f42; }
-  header h1 { margin:0; font-size:20px; }
-  header p { margin:6px 0 0; color:#8ea3bf; font-size:13px; }
-  main { padding:20px 26px; }
-  .topbar { display:flex; gap:20px; flex-wrap:wrap; margin-bottom:22px; }
-  .forecast { background:#182538; border:1px solid #274058; border-radius:12px; padding:16px 20px; min-width:360px; }
-  .forecast h2 { margin:0 0 12px; font-size:15px; color:#7fd0ff; }
-  .forecast .steps { display:flex; gap:18px; }
-  .step { text-align:center; }
-  .step .val { font-size:26px; font-weight:700; color:#ffd166; }
-  .step .lbl { font-size:12px; color:#8ea3bf; margin-top:4px; }
-  .statusbar { background:#182538; border:1px solid #274058; border-radius:12px; padding:14px 18px; flex:1; min-width:220px; }
-  .statusbar h3 { margin:0 0 10px; font-size:15px; color:#7fd0ff; }
-  .statusbar .ct { display:flex; justify-content:space-between; font-size:13px; padding:3px 0; color:#c8d3df; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(420px,1fr)); gap:18px; }
-  .cam { background:#121f2e; border:1px solid #223349; border-radius:12px; overflow:hidden; }
-  .cam .head { display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:#0d1826; font-size:14px; }
-  .cam .head .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; }
-  .cam .head .running { background:#22c55e; }
-  .cam video-box { display:block; }
-  .cam img { width:100%; height:240px; object-fit:cover; background:#000; display:block; }
-  .cam .info { padding:8px 14px; font-size:12px; color:#8ea3bf; }
-  .cam .events { padding:6px 14px 12px; max-height:150px; overflow-y:auto; font-size:12px; }
-  .cam .events .ev { padding:4px 8px; margin:3px 0; border-radius:6px; background:#1a2a3c; color:#d7e2ec; }
-  .ev .tag { font-weight:700; margin-right:6px; }
-  .ev.violation .tag { color:#ff6b6b; } .ev.anomaly .tag { color:#ffa94d; } .ev.lpr .tag { color:#74c0fc; }
-    .mtmc { background:#182538; border:1px solid #274058; border-radius:12px; padding:16px 20px; margin-bottom:18px; max-width:900px; }
-  .mtmc h2 { margin:0 0 10px; font-size:15px; color:#7fd0ff; }
-  .mtmc select { background:#223349; color:#e5e7eb; border:1px solid #2f4a66; padding:6px 10px; border-radius:8px; margin-right:8px; }
-  .mtmc #mtmc-res { margin-top:10px; font-size:13px; color:#c8d3df; line-height:1.6; }
-  .badge { background:#2b3d54; border-radius:20px; padding:2px 10px; font-size:12px; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI","Microsoft YaHei",sans-serif; background:#0d1720; color:#e5e7eb; }
+  header { padding:16px 24px; background:#101b29; border-bottom:1px solid #1f2f42; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+  header h1 { margin:0; font-size:19px; }
+  header p { margin:4px 0 0; color:#8ea3bf; font-size:12px; }
+  .btnrow { display:flex; gap:8px; }
   button { background:#2b6cb0; color:#fff; border:0; padding:8px 16px; border-radius:8px; cursor:pointer; font-size:13px; }
+  button.active { background:#e8850c; }
+  main { padding:18px 24px; }
+  .panel { background:#132534; border:1px solid #223c54; border-radius:12px; padding:14px 16px; margin-bottom:16px; }
+  .panel h2 { margin:0 0 10px; font-size:15px; color:#7fd0ff; }
+  .forecast-steps { display:flex; gap:20px; flex-wrap:wrap; }
+  .stepi { text-align:center; }
+  .stepi .v { font-size:24px; font-weight:700; color:#ffd166; }
+  .stepi .l { font-size:12px; color:#8ea3bf; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(560px,1fr)); gap:22px; }
+  .cam { background:#101d2c; border:1px solid #24384f; border-radius:14px; overflow:hidden; }
+  .cam .head { display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:#0b1622; font-size:14px; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; background:#6b7b8d; }
+  .dot.running { background:#22c55e; }
+  .cam img { width:100%; height:340px; object-fit:cover; background:#000; }
+  .stats { display:flex; gap:18px; padding:10px 14px; font-size:13px; flex-wrap:wrap; }
+  .statitem { background:#17293b; border-radius:8px; padding:6px 12px; }
+  .statitem b { color:#ffd166; }
+  .hist { padding:4px 14px 8px; }
+  .hbar { display:flex; align-items:center; gap:8px; font-size:12px; margin:3px 0; }
+  .hbar .k { width:82px; color:#9fb3c8; }
+  .hbar .track { flex:1; background:#1b2d40; border-radius:6px; height:12px; overflow:hidden; }
+  .hbar .fill { height:100%; background:#2f9e6e; }
+  .eventsbox { padding:0 14px 12px; }
+  .eventsbox h3 { margin:8px 0 6px; font-size:13px; color:#8ea3bf; }
+  .evt { background:#17293b; border-radius:8px; padding:6px 10px; margin:4px 0; font-size:12px; display:flex; align-items:center; gap:8px; }
+  .evt img { width:72px; height:48px; object-fit:cover; border-radius:4px; background:#000; }
+  .evt .tag { font-weight:700; }
+  .evt.violation .tag { color:#ff6b6b; }
+  .evt.anomaly .tag { color:#ffcc4d; }
+  .evt .plate { color:#e9c46a; }
+  #subview .drop { border:2px dashed #38617f; border-radius:14px; padding:40px; text-align:center; color:#9fb3c8; margin-bottom:16px; cursor:pointer; }
+  #subview .drop.over { background:#1b2d40; border-color:#7fd0ff; }
+  #subview img { width:100%; height:440px; object-fit:cover; background:#000; }
+  .switch label { margin-right:14px; font-size:14px; cursor:pointer; }
 </style>
 </head>
 <body>
 <header>
-  <h1>智慧交通系统 · 多摄像头监控 (多视频模拟)</h1>
-  <p>车辆检测 · 多目标/跨摄像头跟踪 · 车牌识别 · 违章识别 · 异常事件检测 · 短时流量预测</p>
+  <div><h1>智慧交通系统 · 多摄像头智能监控</h1><p>车辆检测 · 估速 · 跟踪 · 车牌识别 · 违章/异常告警 · 短时流量预测</p></div>
+  <div class="btnrow">
+    <button id="btn-main" class="active" onclick="setView('main')">主界面</button>
+    <button id="btn-sub" onclick="setView('sub')">副界面</button>
+  </div>
 </header>
 <main>
-  <div class="topbar">
-    <div class="forecast"><h2>短时流量预测（未来 15/30/45/60 分钟）</h2><div class="steps" id="forecast"></div></div>
-    <div class="statusbar"><h3>摄像头 / 线程状态</h3><div id="status"></div></div>
+  <div id="mainview">
+    <div class="panel"><h2>未来车流量预测（横轴=时间 / 纵轴=车辆数）</h2><div class="forecast-steps" id="forecast"></div></div>
+    <div style="margin-bottom:14px"><button onclick="restartAll()">启动/重启所有摄像头</button> <span id="hint" style="color:#8ea3bf;font-size:12px;margin-left:8px"></span></div>
+    <div class="grid" id="grid"></div>
   </div>
-    <div class="mtmc"><h2>跨摄像头车辆检索（ReID）</h2><select id="mtmc-sel"></select><button onclick="runMtmc()">检索</button><div id="mtmc-res">选择一辆车，查询其在其它摄像头中的相似车辆。</div></div>
-  <div style="margin-bottom:14px"><button onclick="window.location.reload()">重启所有摄像头</button> <span id="hint" style="color:#8ea3bf;font-size:12px;margin-left:8px">等待加载模型与启动…</span></div>
-  <div class="grid" id="grid"></div>
+
+  <div id="subview" style="display:none">
+    <div class="panel">
+      <h2>副界面（单路视频，不循环）</h2>
+      <div class="drop" id="drop">把本地视频文件拖到这里，或点击选择文件（mp4/avi/mov/mkv）</div>
+      <input type="file" id="file" accept=".mp4,.avi,.mov,.mkv" style="display:none">
+      <img id="subimg" src="/stream/100" alt="sub stream" style="display:none">
+      <div class="stats" id="substats"></div>
+      <div class="hist" id="subhist"></div>
+    </div>
+    <div class="panel"><h2>违规车辆（中文）</h2><div class="eventsbox" id="subviol"></div></div>
+    <div class="panel"><h2>异常车辆（中文）</h2><div class="eventsbox" id="subanom"></div></div>
+  </div>
 </main>
+
 <script>
-const CAM_COUNT = {{ cam_count }};
+const MAIN_CAMS = {{ main_cams }};
 const CAM_NAMES = ["摄像头 A","摄像头 B","摄像头 C","摄像头 D"];
+const TYPE_CN = {car:"轿车", truck:"卡车", bus:"公交", motorcycle:"摩托"};
+let USE_MAIN = true, SUB_IMG = null;
+const FORECAST_KEYS = [15,30,45,60];
 
-async function refreshForecast(){
-  try {
-    const r = await fetch('/api/forecast'); const d = await r.json();
-    const fc = d.forecast || {};
-    const el = document.getElementById('forecast'); el.innerHTML = '';
-    const order = [15,30,45,60];
-    order.forEach(m => { const v = fc[m]; const s = document.createElement('div'); s.className='step';
-      s.innerHTML = `<div class="val">${v===undefined?'—':v}</div><div class="lbl">${m} 分钟</div>`; el.appendChild(s); });
-  } catch(e){ document.getElementById('forecast').innerHTML = '<div style="color:#f66">流量预测不可用</div>'; }
+function setView(v){ USE_MAIN = v==="main"; document.getElementById("mainview").style.display = USE_MAIN?"":"none"; document.getElementById("subview").style.display = USE_MAIN?"none":"";
+  document.getElementById("btn-main").classList.toggle("active",USE_MAIN); document.getElementById("btn-sub").classList.toggle("active",!USE_MAIN);
 }
 
-function buildGrid(){
-  const grid = document.getElementById('grid');
-  for(let i=0;i<CAM_COUNT;i++){
-    const card = document.createElement('div'); card.className='cam';
-    card.innerHTML = `<div class="head"><span><span class="dot"></span>${CAM_NAMES[i]||('摄像头 '+(i+1))}</span><span class="badge" id="st-${i}">启动中…</span></div>
-      <img id="img-${i}" src="/stream/${i}" alt="stream">
-      <div class="info" id="info-${i}">—</div>
-      <div class="events" id="ev-${i}"></div>`;
-    grid.appendChild(card);
-  }
-}
+function renderForecast(fc){ const el=document.getElementById("forecast"); el.innerHTML=""; (FORECAST_KEYS).forEach(m=>{ const s=document.createElement("div"); s.className="stepi";
+  s.innerHTML=`<div class="v">${fc[m]??"—"}</div><div class="l">${m} 分钟</div>`; el.appendChild(s); }); }
 
-function refreshStatus(){
-  fetch('/api/sources').then(r=>r.json()).then(d=>{
-    (d.videos||[]).forEach(s=>{
-      const el=document.getElementById('st-'+s.cam); if(el){ el.textContent=`${s.state} · ${s.fps}fps · ${s.frames}帧`; }
-      const doc=document.getElementById('img-'+s.cam); if(doc){ doc.parentElement.querySelector('.dot').className='dot '+(s.state==='running'?'running':''); }
-      const info=document.getElementById('info-'+s.cam); if(info){ info.textContent=`事件 ${s.events} 条 · ${s.source}`; }
-    });
-  }).catch(()=>{});
-}
+function renderTypeHist(h, container){ const keys=Object.keys(h||{}); const tot=Object.values(h||{}).reduce((a,b)=>a+b,0)||1; container.innerHTML="";
+  ["car","bus","truck","motorcycle"].forEach(k=>{ const v=h[k]||0; if(v===0) return; const row=document.createElement("div"); row.className="hbar";
+    row.innerHTML=`<div class="k">${TYPE_CN[k]||k}</div><div class="track"><div class="fill" style="width:${Math.max(3, v/tot*100)}%"></div></div><div style="width:40px">${v}</div>`; container.appendChild(row); });
+  if(container.children.length===0) container.innerHTML="<div style='color:#5a6b7d'>暂无数据</div>"; }
 
-async function refreshEvents(i){
-  try{ const r=await fetch('/api/events/'+i); const d=await r.json(); const box=document.getElementById('ev-'+i);
-    if(!box) return; const evs=(d.events||[]).slice().reverse().slice(0,12);
-    box.innerHTML = evs.map(e=>`<div class="ev ${e.source}"><span class="tag">${e.source==='lpr'?'车牌':(e.source==='violation'?'违章':'异常')}</span>${e.source==='lpr'?('车牌 '+e.plate):(e.type)}</div>`).join('') || '<div style="color:#5a6b7d">暂无事件</div>';
-  }catch(e){}
-}
+function renderEvents(ev, mark, container){ container.innerHTML=""; (ev||[]).slice().reverse().slice(0,8).forEach(e=>{ const d=document.createElement("div"); d.className="evt "+mark;
+  const img = e.crop_url? `<img src="${e.crop_url}">`:"";
+  d.innerHTML=`${img}<span class="tag">${mark==="violation"?"违规":"异常"}</span><span>${e.cn||e.type}</span><span class="plate">车牌: ${e.plate??"—"}</span>`; container.appendChild(d); });
+  if(container.children.length===0) container.innerHTML="<div style='color:#5a6b7d'>暂无事件</div>"; }
 
-  async function refreshTracks(){ const r=await fetch('/api/tracks'); const d=await r.json(); const sel=document.getElementById('mtmc-sel'); if(!sel) return; const cur=sel.value; const opts=[]; for(const cam of Object.keys(d)){ (d[cam]||[]).forEach(t=>opts.push('<option value="'+cam+':'+t.track+'">摄像头 '+(Number(cam)+1)+' · 车 '+t.track+'</option>')); } sel.innerHTML=opts.join('')||'<option value="">暂无车辆</option>'; if(cur) sel.value=cur; }
-  async function runMtmc(){ const sel=document.getElementById('mtmc-sel'); const v=sel.value; if(!v) return; const a=v.split(':'); const res=await fetch('/api/mtmc/'+a[0]+'/'+a[1]).then(r=>r.json()).catch(()=>null); const box=document.getElementById('mtmc-res'); if(!res||!res.matches){ box.innerHTML='无匹配'; return; } box.innerHTML='<b>查询:</b> 摄像头 '+(Number(a[0])+1)+' · 车 '+a[1]+'<br>'+res.matches.map(m=>'摄像头 '+(m.cam+1)+' · 车 '+m.track+' · 相似度 '+m.sim).join('<br>'); }
-  async function startAll(){
-  try{ const r=await fetch('/api/start',{method:'POST'}); const d=await r.json(); document.getElementById('hint').textContent='已启动 '+d.started+' 个摄像头'; }catch(e){ document.getElementById('hint').textContent='启动失败'; }
-}
+function buildGrid(){ const g=document.getElementById("grid"); for(let i=0;i<MAIN_CAMS;i++){ const c=document.createElement("div"); c.className="cam";
+  c.innerHTML=`<div class="head"><span><span class="dot" id="dot-${i}"></span>${CAM_NAMES[i]||("摄像头 "+(i+1))}</span><span id="st-${i}">启动中…</span></div>
+    <img id="img-${i}" src="/stream/${i}">
+    <div class="stats" id="stats-${i}"></div>
+    <div class="hist" id="hist-${i}"></div>
+    <div class="eventsbox"><h3>违规车辆（中文）</h3><div id="viol-${i}"></div><h3>异常车辆（中文）</h3><div id="anom-${i}"></div></div>`; g.appendChild(c); } }
 
-window.onload = async ()=>{ buildGrid(); await startAll(); refreshForecast(); refreshTracks(); setInterval(refreshStatus,3000); setInterval(refreshTracks,4000); setInterval(()=>{ for(let i=0;i<CAM_COUNT;i++) refreshEvents(i); }, 2000); refreshStatus(); };
+function refreshStatus(){ fetch("/api/sources").then(r=>r.json()).then(d=>{ (d.main||[]).forEach(s=>{ const el=document.getElementById("st-"+s.cam); if(el) el.textContent=`${s.state} · ${s.fps}fps · ${s.frames}帧`; const dot=document.getElementById("dot-"+s.cam); if(dot) dot.className="dot "+(s.state==="running"?"running":""); if(s.cam<MAIN_CAMS){ const st=document.getElementById("stats-"+s.cam); if(st) st.innerHTML=`<div class="statitem">车辆数 <b>${s.vehicles}</b></div><div class="statitem">车流量(累计) <b>${s.cum}</b></div>`; const hs=document.getElementById("hist-"+s.cam); if(hs) renderTypeHist(s.types, hs); } }); }).catch(()=>{}); }
+
+function refreshStats(i){ fetch("/api/stats/"+i).then(r=>r.json()).then(d=>{ if(d.error) return; const st=document.getElementById("stats-"+i); if(st) st.innerHTML=`<div class="statitem">车辆数 <b>${d.vehicles}</b></div><div class="statitem">车流量(累计) <b>${d.cum}</b></div><div class="statitem">fps <b>${d.fps}</b></div>`;
+  const hs=document.getElementById("hist-"+i); if(hs) renderTypeHist(d.types, hs);
+  renderEvents(d.violations,"violation",document.getElementById("viol-"+i)); renderEvents(d.anomalies,"anomaly",document.getElementById("anom-"+i)); }).catch(()=>{}); }
+
+function refreshForecast(){ fetch("/api/forecast").then(r=>r.json()).then(d=>renderForecast(d.forecast||{})).catch(()=>{}); }
+
+async function restartAll(){ try{ const r=await fetch("/api/start",{method:"POST"}); const d=await r.json(); document.getElementById("hint").textContent="已启动 "+d.started+" 个摄像头"; }catch(e){ document.getElementById("hint").textContent="启动失败"; } }
+
+function refreshSub(){ const img=document.getElementById("subimg"); if(!img) return; const box=document.getElementById("substats"); const hs=document.getElementById("subhist");
+  fetch("/api/stats/100").then(r=>r.json()).then(d=>{ if(d.error){ if(box) box.innerHTML="<div style='color:#f66'>尚未上传视频</div>"; return; }
+    img.style.display="block";
+    if(box) box.innerHTML=`<div class="statitem">总车辆数 <b>${d.cum}</b></div><div class="statitem">总车流量 <b>${d.cum}</b></div><div class="statitem">播放帧数 <b>${d.frames}</b></div>${d.finished?"<div class='statitem' style='color:#7fd0ff'>已播放结束</div>":""}`;
+    if(hs) renderTypeHist(d.cum_types&&Object.keys(d.cum_types).length? d.cum_types:d.types, hs);
+    renderEvents(d.violations,"violation",document.getElementById("subviol")); renderEvents(d.anomalies,"anomaly",document.getElementById("subanom")); }).catch(()=>{}); }
+
+async function uploadFile(file){ if(!file) return; const fd=new FormData(); fd.append("file",file);
+  const hint=document.getElementById("hint");
+  try{ const r=await fetch("/api/upload",{method:"POST",body:fd}); const d=await r.json(); if(d.error){ alert(d.error); return; } document.getElementById("subimg").src="/stream/"+d.cam+"?t="+Date.now(); refreshSub(); }
+  catch(e){ alert("上传失败"); } }
+
+function setupDrop(){ const drop=document.getElementById("drop"); const file=document.getElementById("file");
+  drop.addEventListener("click",()=>file.click()); file.addEventListener("change",()=>uploadFile(file.files[0]));
+  drop.addEventListener("dragover",e=>{e.preventDefault();drop.classList.add("over");});
+  drop.addEventListener("dragleave",()=>drop.classList.remove("over"));
+  drop.addEventListener("drop",e=>{e.preventDefault();drop.classList.remove("over"); uploadFile(e.dataTransfer.files[0]);}); }
+
+window.onload=async()=>{ buildGrid(); setupDrop(); await restartAll(); refreshForecast(); refreshStatus();
+  setInterval(refreshStatus,3000); setInterval(()=>{ for(let i=0;i<MAIN_CAMS;i++) refreshStats(i); },2000); setInterval(refreshSub,2000); };
 </script>
 </body>
 </html>

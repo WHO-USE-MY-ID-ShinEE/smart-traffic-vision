@@ -1,15 +1,17 @@
-"""智慧交通系统网页界面后端：多摄像头(多视频)检测/跟踪/LPR/违章/异常 + 跨摄检索 + 流量预测。
+"""智慧交通系统网页界面后端 v2：多摄像头(多视频)检测/跟踪/估速/LPR/违章/异常 + 跨摄检索 + 流量预测。
 
-跑法:  python webapp/server.py  (默认 http://127.0.0.1:8000)
-用多个本地视频代替摄像头验收。每个视频一个 worker 线程，输出 MJPEG 标注流。
+主界面: 4 路本地视频模拟多摄像头(循环)。
+副界面: 1 路可拖拽上传视频(不循环)，结束展示汇总统计+违规/异常截图。
+跑法:  python webapp/server.py  (http://127.0.0.1:8000)
 """
 from __future__ import annotations
 
-import json
+import math
 import sys
 import threading
 import time
-from collections import deque
+import uuid
+from collections import Counter, deque
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,13 +21,15 @@ if str(ROOT) not in sys.path:
 import cv2
 import numpy as np
 import torch
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request, send_from_directory
 from PIL import Image
 from torchvision import transforms
+from werkzeug.utils import secure_filename
 
 from src.anomaly.heuristics import AnomalyHeuristics
 from src.anomaly.motion import MotionBurstDetector
 from src.common.config import Config, load_yaml
+from src.common.geometry import iou
 from src.lpr.recognition import LPRRecognizer
 from src.tracking.reid_model import load_reid_model
 from src.traffic_forecast.forecast import TrafficForecaster
@@ -40,6 +44,15 @@ DEMO_VIDEOS = [
     "datasets/violations/accident/real_videos/-AztVDZ6cEE_00.mp4",
     "datasets/violations/accident/real_videos/-gbcp_G6NAE_00.mp4",
 ]
+MAIN_CAMS = len(DEMO_VIDEOS)
+SUB_CAM = 100
+SPEED_KMH_FACTOR = 0.18  # 像素速度 -> km/h 的粗略透视换算(低画质/远景仅作"估速")
+CROP_DIR = ROOT / "outputs/crops"
+CROP_DIR.mkdir(parents=True, exist_ok=True)
+
+VIOLATION_CN = {"red_light": "闯红灯", "wrong_way": "逆行", "illegal_parking": "违停",
+                "lane_crossing": "压实线", "accident": "交通事故"}
+ANOMALY_CN = {"congestion": "交通拥堵", "sudden_stop": "急停", "impact_burst": "撞击瞬间"}
 
 _REID_TF = transforms.Compose([
     transforms.Resize((256, 128)),
@@ -49,7 +62,7 @@ _REID_TF = transforms.Compose([
 
 
 class CameraWorker:
-    """单个视频源(模拟单摄像头)的推理线程。"""
+    """单视频源(单摄像头)推理线程。"""
 
     def __init__(self, cam_id, source, vcfg, acfg, vehicle_det, light_det, lpr_det, lpr_rec,
                  reid_model=None, loop=True):
@@ -62,6 +75,7 @@ class CameraWorker:
         self.lpr_det = lpr_det
         self.lpr_rec = lpr_rec
         self.reid_model = reid_model
+        self.loop = loop
         self.tracker = IoUTracker(
             iou_threshold=float(vcfg["tracking"].get("iou_threshold", 0.3)),
             max_age=int(vcfg["tracking"].get("max_age", 30)),
@@ -69,24 +83,28 @@ class CameraWorker:
         self.rules = RuleEngine(vcfg)
         self.heur = AnomalyHeuristics(acfg)
         self.burst = MotionBurstDetector()
-        self.loop = loop
         self._stop = False
         self._lock = threading.Lock()
         self._jpeg = None
-        self.events = deque(maxlen=300)
+        self.events = deque(maxlen=500)
+        self.violations = deque(maxlen=120)
+        self.anomalies = deque(maxlen=120)
         self.track_reid = {}
+        self._last_plates = {}
+        self.cur_vehicles = 0
+        self.type_hist = {}
+        self.cum_vehicle_ids = set()
+        self.cum_vehicles = 0
+        self.cum_type_hist = Counter()
         self.frame_count = 0
         self.fps = 0.0
         self.state = "starting"
+        self.finished = False
         self._thread = None
 
     def get_jpeg(self):
         with self._lock:
             return self._jpeg
-
-    def _append_events(self, source, payload):
-        with self._lock:
-            self.events.append({"ts": time.time(), "cam": self.cam_id, "source": source, **payload})
 
     def _reid_feat(self, crop):
         if self.reid_model is None:
@@ -127,11 +145,53 @@ class CameraWorker:
                 plates[tr.id] = plate
         return plates
 
+    def _speed_kmh(self, tr, fps):
+        vx, vy = tr.velocity(window=3)
+        return math.hypot(vx, vy) * fps * SPEED_KMH_FACTOR
+
+    def _save_crop(self, frame, bbox, tag, extra=""):
+        if not bbox or len(bbox) != 4:
+            return None
+        x1, y1, x2, y2 = (int(v) for v in bbox)
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(frame.shape[1], x2), min(frame.shape[0], y2)
+        if x2 - x1 < 8 or y2 - y1 < 8:
+            return None
+        crop = frame[y1:y2, x1:x2]
+        name = f"{self.cam_id}_{tag}_{self.frame_count}_{extra}.jpg"
+        try:
+            ok, buf = cv2.imencode(".jpg", crop)
+            if ok:
+                (CROP_DIR / name).write_bytes(buf.tobytes())
+                return f"/crops/{name}"
+        except Exception:
+            return None
+        return None
+
+    def _event_track(self, event, tracks):
+        if event.track_id is not None:
+            for tr in tracks:
+                if tr.id == event.track_id:
+                    return tr
+            return None
+        if event.bbox and len(event.bbox) == 4:
+            best = None; best_iou = -1
+            for tr in tracks:
+                if tr.last_box is None:
+                    continue
+                v = iou(event.bbox, tr.last_box)
+                if v > best_iou:
+                    best_iou = v; best = tr
+            if best_iou >= 0.1:
+                return best
+        return None
+
     def run(self):
         self.state = "running"
         cap = cv2.VideoCapture(self.source)
         if not cap.isOpened():
             self.state = "error"
+            self.finished = True
             return
         fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
         last_time = time.time()
@@ -171,7 +231,9 @@ class CameraWorker:
             plates = {}
             if self.lpr_rec is not None and self.frame_count % 12 == 0:
                 plates = self._recognize_plates(frame, tracks)
+                self._last_plates = plates
 
+            # ReID 低频采样(供跨摄检索)
             if self.reid_model is not None and self.frame_count % 20 == 0:
                 with self._lock:
                     for tr in tracks:
@@ -186,16 +248,38 @@ class CameraWorker:
                         if f is not None:
                             self.track_reid[tr.id] = (f, box)
 
-            for e in v_events:
-                self._append_events("violation", {"type": e.type,
-                                                  "bbox": list(map(float, e.bbox)) if len(e.bbox) == 4 else []})
-            for e in a_events:
-                self._append_events("anomaly", {"type": e.type,
-                                                "bbox": list(map(float, e.bbox)) if len(e.bbox) == 4 else []})
-            for tid, plate in plates.items():
-                self._append_events("lpr", {"type": "plate", "plate": plate, "track_id": tid})
+            # 统计与事件
+            with self._lock:
+                self.cur_vehicles = len(tracks)
+                self.type_hist = dict(Counter(t.name for t in tracks))
+                for tr in tracks:
+                    if tr.id not in self.cum_vehicle_ids:
+                        self.cum_type_hist[tr.name] += 1
+                        self.cum_vehicle_ids.add(tr.id)
+                self.cum_vehicles = len(self.cum_vehicle_ids)
 
-            vis = self._draw(frame, tracks, plates, red_active, v_events, a_events)
+            red_ids = set(); yellow_ids = set()
+            for e in v_events:
+                tr = self._event_track(e, tracks)
+                tid = tr.id if tr else e.track_id
+                if tid is not None:
+                    red_ids.add(int(tid))
+                plate = (self._last_plates or {}).get(tid, "未识别")
+                crop = self._save_crop(frame, e.bbox, "violation", str(tid or 0))
+                self._append_event("violation", ViolationDict(e.type, VIOLATION_CN.get(e.type, e.type),
+                                                              tid, plate, crop))
+            for e in a_events:
+                tr = self._event_track(e, tracks)
+                tid = tr.id if tr else e.track_id
+                if tid is not None:
+                    yellow_ids.add(int(tid))
+                plate = (self._last_plates or {}).get(tid, "未识别")
+                crop = self._save_crop(frame, e.bbox, "anomaly", str(tid or 0))
+                self._append_event("anomaly", ViolationDict(e.type, ANOMALY_CN.get(e.type, e.type),
+                                                            tid, plate, crop))
+
+            vis = self._draw(frame, tracks, self._last_plates, fps, red_active, red_ids, yellow_ids)
+
             ok, buf = cv2.imencode(".jpg", vis)
             if ok:
                 with self._lock:
@@ -205,29 +289,36 @@ class CameraWorker:
             last_time = now
             self.frame_count += 1
         cap.release()
-        self.state = "stopped"
+        self.state = "stopped" if not self._stop else "stopped"
+        self.finished = True
 
-    def _draw(self, frame, tracks, plates, red_active, v_events, a_events):
+    def _append_event(self, source, d):
+        with self._lock:
+            ev = {"cam": self.cam_id, "source": source, **d}
+            self.events.append(ev)
+            if source == "violation":
+                self.violations.append(ev)
+            else:
+                self.anomalies.append(ev)
+
+    def _draw(self, frame, tracks, plates, fps, red_active, red_ids, yellow_ids):
         vis = frame.copy()
         for tr in tracks:
             box = tr.last_box
             if box is None:
                 continue
             x1, y1, x2, y2 = (int(v) for v in box)
-            cv2.rectangle(vis, (x1, y1), (x2, y2), (0, 255, 0), 2)
-            label = f"ID {tr.id}"
+            color = (0, 0, 255) if tr.id in red_ids else ((0, 255, 255) if tr.id in yellow_ids else (0, 255, 0))
+            cv2.rectangle(vis, (x1, y1), (x2, y2), color, 2)
+            label = f"{tr.name} {self._speed_kmh(tr, fps):.0f}km/h"
             if tr.id in plates:
                 label += f" {plates[tr.id]}"
             cv2.putText(vis, label, (x1, max(y1 - 6, 12)),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2)
-        for e in v_events + a_events:
-            if len(e.bbox) == 4:
-                x1, y1, x2, y2 = (int(v) for v in e.bbox)
-                cv2.rectangle(vis, (x1, y1), (x2, y2), (0, 0, 255), 3)
-            cv2.putText(vis, e.type.upper(), (20, 40),
-                        cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 2)
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
+        for e in list(self.violations) + list(self.anomalies):
+            pass
         if red_active:
-            cv2.putText(vis, "RED", (20, 80), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 255), 3)
+            cv2.putText(vis, "RED", (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 255), 3)
         return vis
 
     def start(self):
@@ -239,7 +330,13 @@ class CameraWorker:
 
     def status(self):
         return {"cam": self.cam_id, "state": self.state, "fps": round(self.fps, 1),
-                "frames": self.frame_count, "events": len(self.events), "source": self.source}
+                "frames": self.frame_count, "events": len(self.events),
+                "vehicles": self.cur_vehicles, "cum": self.cum_vehicles, "cum_types": dict(self.cum_type_hist),
+                "types": self.type_hist, "finished": self.finished, "source": self.source}
+
+
+def ViolationDict(etype, cn, tid, plate, crop):
+    return {"type": etype, "cn": cn, "track_id": tid, "plate": plate, "crop_url": crop}
 
 
 def build_app():
@@ -253,50 +350,92 @@ def build_app():
         reid_model = load_reid_model(ROOT / "runs/tracking/reid/veri_reid_best.pth",
                                      device="cuda" if torch.cuda.is_available() else "cpu")
         reid_model.eval()
-        print("[reid] loaded veri_reid_best.pth")
     except Exception as exc:
         reid_model = None
         print("[reid] not loaded:", exc)
     worker_lock = threading.Lock()
     workers = []
+    sub_worker = {"w": None}
 
-    def make_worker(source, cam_id):
+    def make_worker(source, cam_id, loop=True):
         vdet = Detector(m["vehicle"], device=m.get("device", ""),
                         conf=float(d.get("vehicle_conf", 0.25)), iou=float(d.get("iou", 0.45)))
         ldet = Detector(m["traffic_light"], device=m.get("device", ""),
                         conf=float(d.get("light_conf", 0.25)), iou=float(d.get("iou", 0.45))) if m.get("traffic_light") else None
-        return CameraWorker(cam_id, source, vcfg, acfg, vdet, ldet, lpr_det, lpr_rec, reid_model)
+        return CameraWorker(cam_id, Path(source), vcfg, acfg, vdet, ldet, lpr_det, lpr_rec, reid_model, loop=loop)
 
     @app.route("/")
     def index():
-        return render_template("index.html", cam_count=len(DEMO_VIDEOS))
+        return render_template("index.html", main_cams=MAIN_CAMS)
 
     @app.route("/api/sources")
     def sources():
-        return jsonify({"videos": [w.status() for w in workers]}), 200
+        return jsonify({"main": [w.status() for w in workers],
+                        "sub": sub_worker["w"].status() if sub_worker["w"] else None}), 200
 
     @app.route("/api/start", methods=["POST"])
     def start():
         with worker_lock:
             if not workers:
                 for i, v in enumerate(DEMO_VIDEOS):
-                    workers.append(make_worker(v, i))
+                    workers.append(make_worker(v, i, loop=True))
                 for w in workers:
                     w.start()
         return jsonify({"started": len(workers)})
 
+    @app.route("/api/stats/<int:cam>")
+    def stats(cam):
+        w = None
+        if 0 <= cam < len(workers):
+            w = workers[cam]
+        elif cam == SUB_CAM and sub_worker["w"]:
+            w = sub_worker["w"]
+        if w is None:
+            return jsonify({"error": "bad cam"}), 404
+        with w._lock:
+            data = {"cam": w.cam_id, "vehicles": w.cur_vehicles, "types": dict(w.type_hist),
+                    "cum": w.cum_vehicles, "cum_types": dict(w.cum_type_hist), "frames": w.frame_count, "fps": round(w.fps, 1),
+                    "state": w.state, "finished": w.finished,
+                    "violations": list(w.violations)[-50:], "anomalies": list(w.anomalies)[-50:],
+                    "forecast": forecast_cache}
+        return jsonify(data)
+
+    @app.route("/api/upload", methods=["POST"])
+    def upload():
+        f = request.files.get("file")
+        if f is None or f.filename == "":
+            return jsonify({"error": "no file"}), 400
+        name = secure_filename(f.filename)
+        if not name.lower().endswith((".mp4", ".avi", ".mov", ".mkv")):
+            return jsonify({"error": "unsupported format"}), 400
+        sub_worker["w"].stop() if sub_worker["w"] else None
+        dst = ROOT / "outputs/upload" / name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        f.save(dst)
+        w = make_worker(dst, SUB_CAM, loop=False)
+        sub_worker["w"] = w
+        w.start()
+        return jsonify({"cam": SUB_CAM, "source": str(dst)})
+
     @app.route("/api/events/<int:cam>")
     def events(cam):
-        if cam < 0 or cam >= len(workers):
+        w = None
+        if 0 <= cam < len(workers):
+            w = workers[cam]
+        elif cam == SUB_CAM and sub_worker["w"]:
+            w = sub_worker["w"]
+        if w is None:
             return jsonify({"error": "bad cam"}), 404
-        with workers[cam]._lock:
-            ev = list(workers[cam].events)
+        with w._lock:
+            ev = list(w.events)
         return jsonify({"events": ev})
 
     @app.route("/api/tracks")
     def tracks():
         out = {}
-        for w in workers:
+        for w in workers + ([sub_worker["w"]] if sub_worker["w"] else []):
+            if w is None:
+                continue
             with w._lock:
                 out[str(w.cam_id)] = [{"cam": w.cam_id, "track": t, "box": list(map(float, b))}
                                       for t, (_, b) in w.track_reid.items()]
@@ -304,44 +443,51 @@ def build_app():
 
     @app.route("/api/mtmc/<int:cam>/<int:tid>")
     def mtmc(cam, tid):
-        if cam < 0 or cam >= len(workers):
-            return jsonify({"error": "bad cam"}), 404
         target = None
-        with workers[cam]._lock:
-            if tid in workers[cam].track_reid:
-                target = workers[cam].track_reid[tid][0]
+        pool = workers + ([sub_worker["w"]] if sub_worker["w"] else [])
+        for w in pool:
+            if w is None or w.cam_id != cam:
+                continue
+            with w._lock:
+                if tid in w.track_reid:
+                    target = w.track_reid[tid][0]
         if target is None:
             return jsonify({"error": "track not found"}), 404
         results = []
-        for w in workers:
-            if w.cam_id == cam:
+        for w in pool:
+            if w is None or w.cam_id == cam:
                 continue
             with w._lock:
                 items = [(t, f, b) for t, (f, b) in w.track_reid.items()]
             for t, f, b in items:
                 if f.shape != target.shape:
                     continue
-                sim = float(np.dot(target, f))
-                results.append({"cam": w.cam_id, "track": t, "sim": round(sim, 3),
+                results.append({"cam": w.cam_id, "track": t, "sim": round(float(target @ f), 3),
                                 "box": list(map(float, b))})
         results.sort(key=lambda x: x["sim"], reverse=True)
         return jsonify({"query": {"cam": cam, "track": tid}, "matches": results[:5]})
 
     @app.route("/api/forecast")
     def forecast():
-        try:
-            return jsonify(TrafficForecaster().predict())
-        except Exception as exc:
-            return jsonify({"error": str(exc)}), 500
+        return jsonify(forecast_cache)
+
+    @app.route("/crops/<path:name>")
+    def crops(name):
+        return send_from_directory(CROP_DIR, name)
 
     @app.route("/stream/<int:cam>")
     def stream(cam):
-        if cam < 0 or cam >= len(workers):
+        w = None
+        if 0 <= cam < len(workers):
+            w = workers[cam]
+        elif cam == SUB_CAM and sub_worker["w"]:
+            w = sub_worker["w"]
+        if w is None:
             return "bad cam", 404
 
         def gen():
             while True:
-                jpg = workers[cam].get_jpeg()
+                jpg = w.get_jpeg()
                 if jpg is None:
                     time.sleep(0.05)
                     continue
@@ -350,6 +496,10 @@ def build_app():
 
         return Response(gen(), mimetype="multipart/x-mixed-replace; boundary=frame")
 
+    try:
+        forecast_cache = TrafficForecaster().predict()
+    except Exception as exc:
+        forecast_cache = {"forecast": {}, "error": str(exc)}
     return app
 
 
