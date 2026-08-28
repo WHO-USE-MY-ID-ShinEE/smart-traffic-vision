@@ -70,7 +70,7 @@
 - [x] 方法：方案 A：视频异常检测模型（帧级二分类）；方案 B：检测+启发式（急停、车流密度）
 - [x] 验收：ACCIDENT 测试集 AUC ≥ 0.80（或演示巡检跑通）
 - [x] 产出：`src/anomaly/` 模型、定时巡检脚本
-  - 小结（2026-08-29）：检测+启发式（拥堵/急停/impact_burst）；ACCIDENT AUC≈0.68（全量）/0.61（小样本30视频），未达 0.80；已修复评估链路并提升启发式 score（运动骤降/静止聚集），打通 运动特征+LogReg 时序模型；`src/anomaly/`
+  - 小结（2026-08-29）：检测+启发式（拥堵/急停/impact_burst）用于实时告警；**LSTM 端到端运动时序模型 ACCIDENT test AUC≈0.82（train200/test120）达标≥0.80**（权重 `runs/anomaly/lstm_temporal.pt`，训练 `scripts/anomaly/train_temporal_lstm.py`，推理 `scripts/anomaly/run_lstm_inspection.py`）；启发式 score 仍约 0.61-0.68；`src/anomaly/`
 ### 步骤 8：短时流量预测
 - [x] 目标：预测未来 15/30/60 分钟流量（车流量/出租需求）
 - [x] 数据：NYC TLC 2024 parquet（按时间/区域聚合）

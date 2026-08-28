@@ -93,7 +93,10 @@ function setView(v){ USE_MAIN = v==="main"; document.getElementById("mainview").
   document.getElementById("btn-main").classList.toggle("active",USE_MAIN); document.getElementById("btn-sub").classList.toggle("active",!USE_MAIN);
 }
 
-function getFc(d){ const f=(d||{}).forecast; if(f && typeof f==="object" && (f[15]!==undefined||f[30]!==undefined||f[45]!==undefined||f[60]!==undefined)) return f; return (f&&typeof f==="object")? f : (f||d||{}); }
+function getFc(d){ let f=(d||{}).forecast;
+  if(f && typeof f==="object" && f.forecast && typeof f.forecast==="object") f=f.forecast;
+  if(f && (f[15]!==undefined||f[30]!==undefined||f[45]!==undefined||f[60]!==undefined)) return f;
+  return (f && typeof f==="object")? f : (d&&typeof d==="object"? d:{}); }
 function renderForecast(fc, container){ const el=container || document.getElementById("forecast"); el.innerHTML=""; const keys=FORECAST_KEYS.filter(m=>fc[m]!==undefined && fc[m]!==null); const maxV=Math.max(1,...keys.map(m=>Number(fc[m]||0)));
   if(!keys.length){ el.innerHTML="<div style='color:#5a6b7d'>暂无预测</div>"; return; }
   keys.forEach(m=>{ const v=Number(fc[m]||0); const h=Math.max(6, Math.round(v/maxV*96)); const s=document.createElement("div"); s.className="fstep";

@@ -18,7 +18,7 @@
 | 4 跨摄跟踪 | ✅ | VeRi mAP=0.692/Rank-1=0.927；MTMC F1=0.614；`runs/tracking/reid/veri_reid_best.pth` |
 | 5 车牌识别 | ✅ | 检测 mAP50=0.984；字符 94.6%/整牌 81.5%；`runs/lpr/detect`+`runs/lpr/recog` |
 | 6 违章识别 | ✅ | 5 类违章；`scripts/infer/run_violation_anomaly.py` |
-| 7 异常检测 | ✅ | 拥堵/急停/impact_burst；ACCIDENT AUC≈0.68（演示，未达0.80）；评估链路已修复 |
+| 7 异常检测 | ✅ | 启发式(拥堵/急停/撞击) 实时告警；**LSTM 时序模型 ACCIDENT test AUC≈0.82 达标**（`runs/anomaly/lstm_temporal.pt`） |
 | 8 流量预测 | ✅ | NYC TLC 15min+LSTM；MAE 88.8 vs 基线 602.1（提升 85%）；`runs/traffic_forecast/model.pt` |
 | 9 集成 | ✅ | **Flask 网页多摄像头**（4 视频模拟）+ 跨摄检索；`webapp/server.py` |
 | 10 附加 | ◻ | 停车与资产管理（占位，未开始） |
@@ -91,6 +91,10 @@ python scripts/infer/run_violation_anomaly.py --source <视频或0> --max-frames
 python scripts/track/run_video.py <视频> --max-frames 300
 # 流量预测训练
 python scripts/train/train_traffic_forecast.py
+# 异常 LSTM 时序模型：先抽运动特征，再训练/推理
+python scripts/anomaly/extract_motion_features.py --split train --max-videos 200 --out outputs/motion_feats
+python scripts/anomaly/train_temporal_lstm.py --feats-root outputs/motion_feats --max-train-videos 200 --max-test-videos 120
+python scripts/anomaly/run_lstm_inspection.py --source <视频> --thr 0.5
 # 单元测试（29 项）
 python -m pytest tests -q
 ```
@@ -112,13 +116,13 @@ python -m pytest tests -q
 ## 8. 已知限制（如实告知验收方）
 
 - **蓝牌/通用车牌**：已接入 HyperLPR 作为 LPRNet(绿牌) 的**兜底**——LPRNet 结果不可信或为空时，自动用 HyperLPR 识别整辆车框，支持蓝牌/黄牌/绿牌；`label_to_ids` 已支持 7 位蓝牌标签。DEMO 为 CCTV 远景，LPR 触发仍较少；若需高精度蓝牌可补 CCPD base 重训（`train_lpr_recognition.py` 支持换数据）。
-- **异常检测 AUC≈0.68（全量）/0.61（小样本30视频）**：未达 ROADMAP 的 0.80。已修复评估脚本（config 路径 `violations.accident`、MotionBurst 逐视频重置、BOM），改进 `AnomalyHeuristics.score()` 加入运动骤降/静止聚集特征并打通 运动特征+LogReg 时序模型（小样本 AUC≈0.62）；仍建议端到端视频时序模型或真实域自训练以冲 0.80。
+- **异常检测 AUC：已达标**。**LSTM 端到端运动时序模型**在 ACCIDENT test（train200/test120）上 **test AUC≈0.82（≥0.80）**，观警训练 `scripts/anomaly/train_temporal_lstm.py`，推理 `scripts/anomaly/run_lstm_inspection.py`，权重 `runs/anomaly/lstm_temporal.pt`；启发式 score 仍约 0.61-0.68（用于实时告警，未配合时序模型）。
 - **truck 类 AP 偏低(0.576)**：车辆检测已知短板。
 - **跨摄检索为"相似度排序"演示**：对 ACCIDENT 非同一场景视频，匹配是特征相似度而非真实同一车；真实跨摄请用 VeRi 评测结果（mAP=0.692, F1=0.614）。
 
 ## 9. 下一步建议（可选）
 
-1. 提高异常 AUC≥0.80：端到端视频时序模型，或合成检测器真实域自训练。
+1. 异常检测已达标（LSTM test AUC≈0.82）；可继续提升到更高，或把 LSTM 推理接入网页实时巡检。
 2. 车牌：蓝牌/通用已用 HyperLPR 兜底接入；如需去掉远景误检/提精度，可补 CCPD base(蓝牌) 重训（`train_lpr_recognition.py` 已支持 7 位）。
 3. 违章行为精细化：手工标定实线/停止线（`config/violation.yaml`）提升准确率。
 4. 性能与部署：4 摄像头并行约 16-22 fps；可加帧率控制/模型量化，或用摄像头输入替代视频源。
