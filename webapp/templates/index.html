@@ -63,7 +63,6 @@
 </header>
 <main>
   <div id="mainview">
-    <div class="panel"><h2>未来车流量预测</h2><div class="forecast-steps" id="forecast"></div></div>
     <div style="margin-bottom:14px"><button onclick="restartAll()">启动/重启所有摄像头</button> <span id="hint" style="color:#8ea3bf;font-size:12px;margin-left:8px"></span></div>
     <div class="grid" id="grid"></div>
   </div>
@@ -125,8 +124,6 @@ function refreshStats(i){ fetch("/api/stats/"+i).then(r=>r.json()).then(d=>{ if(
   const fcst=document.getElementById("fcst-"+i); if(fcst) renderForecast(getFc(d), fcst);
   renderEvents(d.violations,"violation",document.getElementById("viol-"+i)); renderEvents(d.anomalies,"anomaly",document.getElementById("anom-"+i)); }).catch(()=>{}); }
 
-function refreshForecast(){ fetch("/api/forecast").then(r=>r.json()).then(d=>renderForecast(getFc(d))).catch(()=>{}); }
-
 async function restartAll(){ try{ const r=await fetch("/api/start",{method:"POST"}); const d=await r.json(); document.getElementById("hint").textContent="已启动 "+d.started+" 个摄像头"; }catch(e){ document.getElementById("hint").textContent="启动失败"; } }
 
 function refreshSub(){ const img=document.getElementById("subimg"); if(!img) return; const box=document.getElementById("substats"); const hs=document.getElementById("subhist");
@@ -148,7 +145,7 @@ function setupDrop(){ const drop=document.getElementById("drop"); const file=doc
   drop.addEventListener("dragleave",()=>drop.classList.remove("over"));
   drop.addEventListener("drop",e=>{e.preventDefault();drop.classList.remove("over"); uploadFile(e.dataTransfer.files[0]);}); }
 
-window.onload=async()=>{ buildGrid(); setupDrop(); await restartAll(); refreshForecast(); refreshStatus();
+window.onload=async()=>{ buildGrid(); setupDrop(); await restartAll(); refreshStatus();
   setInterval(refreshStatus,3000); setInterval(()=>{ for(let i=0;i<MAIN_CAMS;i++) refreshStats(i); },2000); setInterval(refreshSub,2000); };
 </script>
 </body>
