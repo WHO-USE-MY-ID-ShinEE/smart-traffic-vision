@@ -1,0 +1,46 @@
+﻿# ============================================================
+# 异常事件检测模块配置（src/anomaly）
+# 方案 B：检测 + 启发式（车流密度拥堵 / 急停异常减速），无需训练。
+# ============================================================
+
+video:
+  source: ""                       # 视频路径，或摄像头索引（如 "0"）
+  output: "outputs/anomaly_demo.mp4"
+  show: false                      # 是否实时弹窗显示
+  max_frames: 0                    # 处理帧数上限，0 表示全部
+  save_frames: true                # 是否把“检出异常”的帧单独存成图片
+  frames_out: "D:/data/anomaly_frames"   # 异常帧输出目录
+
+models:
+  vehicle: "yolov8n.pt"                     # 车辆检测权重（COCO 预训练；步骤7 AUC 实测更优）
+  # 备选：models/vehicle_synthetic.pt（合成集训练 mAP50=0.797，检测覆盖率更高）            # 车辆检测权重（COCO 预训练，首次运行自动下载）
+  device: ""                       # 留空 = 自动选择（有 CUDA 用 cuda）
+
+detection:
+  vehicle_conf: 0.25
+  iou: 0.45
+  vehicle_classes: [2, 3, 5, 7]    # COCO：2=car 3=motorcycle 5=bus 7=truck
+
+tracking:
+  iou_threshold: 0.3
+  max_age: 30
+  min_hits: 3
+
+# 车流密度拥堵
+congestion:
+  enabled: true
+  min_vehicles: 6                  # 画面内车辆数达到该值才可能判拥堵
+  low_speed: 2.0                   # 平均车速阈值（像素/帧），低于视为慢速/拥堵
+  min_frames: 15                   # 连续满足帧数
+
+# 急停 / 异常减速
+sudden_stop:
+  enabled: true
+  high_speed: 8.0                  # 骤停前需达到过的速度（像素/帧）
+  stop_speed: 1.0                  # 骤停速度阈值（像素/帧）
+  stop_frames: 15                  # 骤停持续帧数
+  suppress_red_frames: 10          # 检测到红灯后抑制急停的帧数（红灯正常停车不误报）
+
+log:
+  level: "INFO"
+  events_out: "outputs/anomaly_events.json"
