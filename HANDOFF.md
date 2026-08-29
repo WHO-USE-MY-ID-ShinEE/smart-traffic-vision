@@ -123,6 +123,7 @@ python -m pytest tests -q
 - **异常评估脚本跑不动**：曾用 `dcfg["datasets"]["accident_bench"]`，实际 `datasets.yaml` 是 `violations.accident`；且带 BOM 导致 SyntaxError。已统一改为 `violations.accident` 并去除 BOM。
 - **ACCIDENT 跨视频评估**：`MotionBurstDetector` 需逐视频 `reset()`，否则分辨率切换时 `cv2.absdiff` 尺寸不匹配崩溃。
 - **`/api/sources` 曾返回 500**：`make_worker` 传入 `Path(source)`，而 `CameraWorker.status()` 直接塞 `Path` 进 JSON，`jsonify` 无法序列化。修复：`status()` 中 `str(self.source)`。
+- **前端 JS 双引号嵌套会导致整页 JS 失效**：`webapp/templates/index.html` 的 `renderModeInfo` 中 `tag` 一行写成 `"...class=\"x\"..."`（外层双引号内又用双引号包 HTML）导致 SyntaxError，浏览器不执行任何 JS，页面表现为只有副界面隐藏 img 请求 `/stream/100` 404、主界面空白。修复：外层改用单引号。改动前端 JS 后建议先 `node --check` 校验（先替换 Jinja `{{ main_cams }}` 占位符再提取 `<script>`）。
 
 ## 8. 已知限制（如实告知验收方）
 
