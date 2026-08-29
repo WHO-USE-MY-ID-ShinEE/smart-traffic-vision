@@ -20,7 +20,7 @@
 | 6 违章识别 | ✅ | 5 类违章；`scripts/infer/run_violation_anomaly.py` |
 | 7 异常检测 | ✅ | 启发式(拥堵/急停/撞击) 实时告警；**LSTM 端到端时序模型 ACCIDENT test AUC≈0.82 达标，验收统一走 `run_lstm_inspection.py` 离线巡检（见 §5）**（`runs/anomaly/lstm_temporal.pt`） |
 | 8 流量预测 | ✅ | NYC TLC 15min+LSTM；MAE 88.8 vs 基线 602.1（提升 85%）；`runs/traffic_forecast/model.pt` |
-| 9 集成 | ✅ | **Flask 网页多摄像头**（4 视频模拟）+ 跨摄检索；`webapp/server.py` |
+| 9 集成 | ✅ | **Flask 网页多摄像头**（3 视频模拟）+ 跨摄检索；`webapp/server.py` |
 | 10 附加 | ◻ | 停车与资产管理（占位，未开始） |
 
 ## 3. 环境搭建（Windows / PowerShell）
@@ -59,7 +59,7 @@ datasets/          # 原始数据（不入 git，clone 后需自行获取）
 ```powershell
 # 启动网页（默认 http://127.0.0.1:8000）
 python webapp/server.py
-# 浏览器打开 http://127.0.0.1:8000 ，页面自动启动 4 个"摄像头"（本地视频模拟）
+# 浏览器打开 http://127.0.0.1:8000 ，页面自动启动 3 个"摄像头"（本地视频模拟）
 ```
 
 网页提供：
@@ -77,7 +77,7 @@ python webapp/server.py
 - **每路视频独立短时流量预测**：用该路实时车流量(辆/分)外推 15/30/45/60 分钟（各摄像头互不相同；顶部另保留全局 LSTM 预测 `/api/forecast`）
 - 中文违章/异常信息 + **略大的正方形**小图截图（`/crops/<name>`，96px 以上，含违规/异常车辆小区域）
 - 主/副双界面切换按钮；副界面可拖拽上传视频（不循环），结束后展示总车辆数/总类型直方图/总车流量/未来车流量预测直方图 + 带截图的违章/异常明细
-- 视频A-D 为 4 路本地视频模拟多摄像头（`DEMO_VIDEOS`）：A/C 保留（CCTV），视频B=`test_video/1.mp4`（密集流动车流）、视频D=`rAqvr6D_CwU_00.mp4`（多车道高速持续车流）
+- 视频A/C/D 为 3 路本地视频模拟多摄像头（`DEMO_VIDEOS`，已去掉旧视频B）：A/C 保留（CCTV）、视频D=`rAqvr6D_CwU_00.mp4`（多车道高速持续车流）
 - 异常推理模式切换：header 提供「规则引擎(启发式) / LSTM」按钮，默认启发式；切换后各摄像头实时异常检测用所选模式，并提供「差异说明」面板对比两种推理（启发式 AUC≈0.61-0.68 事件级可解释；LSTM 在线逐帧 AUC≈0.82 更准、需约30帧预热）
 - 所有 UI 标题不重复出现需求描述括号（如"副界面（单路视频，不循环）"→"副界面"）
 
@@ -137,7 +137,7 @@ python -m pytest tests -q
 1. 异常检测：离线验收走 LSTM 巡检（test AUC≈0.82），网页实时巡检已接入 LSTM 在线推理（header 可切换启发式/LSTM）；如需更高可继续提升 AUC 或用更多 ACCIDENT 视频。
 2. 车牌：蓝牌/通用已用 HyperLPR 兜底接入；如需去掉远景误检/提精度，可补 CCPD base(蓝牌) 重训（`train_lpr_recognition.py` 已支持 7 位）。
 3. 违章行为精细化：手工标定实线/停止线（`config/violation.yaml`）提升准确率。
-4. 性能与部署：4 摄像头并行约 16-22 fps；可加帧率控制/模型量化，或用摄像头输入替代视频源。
+4. 性能与部署：3 路并行约 20-24 fps；可加帧率控制/模型量化，或用摄像头输入替代视频源。
 
 ## 10. 团队协作规范
 

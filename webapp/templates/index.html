@@ -5,34 +5,40 @@
 <title>智慧交通系统 · 智能监控</title>
 <style>
   * { box-sizing:border-box; }
-  body { margin:0; font-family:"Segoe UI","Microsoft YaHei",sans-serif; background:#0d1720; color:#e5e7eb; }
-  header { padding:16px 24px; background:#101b29; border-bottom:1px solid #1f2f42; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
-  header h1 { margin:0; font-size:19px; }
-  header p { margin:4px 0 0; color:#8ea3bf; font-size:12px; }
-  .btnrow { display:flex; gap:8px; }
-  button { background:#2b6cb0; color:#fff; border:0; padding:8px 16px; border-radius:8px; cursor:pointer; font-size:13px; }
-  button.active { background:#e8850c; }
+  body { margin:0; font-family:"Segoe UI","Microsoft YaHei",sans-serif; background:linear-gradient(180deg,#0b1320 0,#0e1c2b 60%,#0d1720 100%); color:#e5e7eb; min-height:100vh; }
+  header { padding:16px 26px; background:linear-gradient(90deg,#0f2233,#142c42); border-bottom:1px solid #2b4763; box-shadow:0 6px 18px rgba(0,0,0,.35); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+  header h1 { margin:0; font-size:24px; line-height:1.2; background:linear-gradient(90deg,#7fd0ff,#ffd166); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  header p { margin:6px 0 0; color:#8ea3bf; font-size:12px; }
+  .brand { display:flex; align-items:center; gap:14px; }
+  .logo { width:46px; height:46px; border-radius:12px; background:linear-gradient(135deg,#2b6cb0,#4aa3ff); display:flex; align-items:center; justify-content:center; font-size:26px; box-shadow:0 4px 12px rgba(43,108,176,.45); flex:none; }
+  .btnrow { display:flex; gap:8px; align-items:center; }
+  button { background:linear-gradient(180deg,#2b6cb0,#1f5b99); color:#fff; border:1px solid #2b6cb0; padding:8px 16px; border-radius:9px; cursor:pointer; font-size:13px; transition:transform .15s ease, box-shadow .15s ease, background .15s; }
+  button.active { background:linear-gradient(180deg,#ff9f1c,#e8850c); border-color:#e8850c; box-shadow:0 4px 12px rgba(232,133,12,.4); }
+  button:hover { transform:translateY(-1px); box-shadow:0 4px 12px rgba(0,0,0,.3); }
   main { padding:18px 24px; }
-  .panel { background:#132534; border:1px solid #223c54; border-radius:12px; padding:14px 16px; margin-bottom:16px; }
+  .panel { background:#132534; border:1px solid #223c54; border-radius:14px; padding:14px 16px; margin-bottom:16px; box-shadow:0 8px 22px rgba(0,0,0,.28); transition:transform .18s, box-shadow .18s; }
+  .panel:hover { transform:translateY(-2px); box-shadow:0 12px 28px rgba(0,0,0,.38); }
   .panel h2 { margin:0 0 10px; font-size:15px; color:#7fd0ff; }
   .forecast-steps { display:flex; gap:20px; flex-wrap:wrap; }
   .stepi { text-align:center; }
   .stepi .v { font-size:24px; font-weight:700; color:#ffd166; }
   .stepi .l { font-size:12px; color:#8ea3bf; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(720px,1fr)); gap:22px; }
-  .cam { background:#101d2c; border:1px solid #24384f; border-radius:14px; overflow:hidden; }
+  .cam { background:#101d2c; border:1px solid #24384f; border-radius:14px; overflow:hidden; box-shadow:0 8px 22px rgba(0,0,0,.28); transition:transform .18s, box-shadow .18s; }
+  .cam:hover { transform:translateY(-3px); box-shadow:0 14px 30px rgba(0,0,0,.4); }
   .cam .head { display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:#0b1622; font-size:14px; }
   .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; background:#6b7b8d; }
-  .dot.running { background:#22c55e; }
+  .dot.running { background:#22c55e; animation:pulse 1.6s infinite; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(34,197,94,.5)} 70%{box-shadow:0 0 0 9px rgba(34,197,94,0)} 100%{box-shadow:0 0 0 0 rgba(34,197,94,0)} }
   .cam img { width:100%; height:460px; object-fit:cover; background:#000; }
   .stats { display:flex; gap:18px; padding:10px 14px; font-size:13px; flex-wrap:wrap; }
-  .statitem { background:#17293b; border-radius:8px; padding:6px 12px; }
+  .statitem { background:#17293b; border:1px solid #223c54; border-radius:9px; padding:6px 12px; }
   .statitem b { color:#ffd166; }
   .hist { padding:4px 14px 8px; }
   .hbar { display:flex; align-items:center; gap:8px; font-size:12px; margin:3px 0; }
   .hbar .k { width:82px; color:#9fb3c8; }
   .hbar .track { flex:1; background:#1b2d40; border-radius:6px; height:12px; overflow:hidden; }
-  .hbar .fill { height:100%; background:#2f9e6e; }
+  .hbar .fill { height:100%; background:linear-gradient(90deg,#2f9e6e,#4fbf8a); border-radius:6px; }
   .fchist { display:flex; align-items:flex-end; height:132px; gap:10px; padding:4px 14px 10px; }
   .fstep { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; min-width:0; }
   .fbar { width:100%; max-width:64px; background:linear-gradient(#4aa3ff,#2b6cb0); border-radius:6px 6px 0 0; }
@@ -41,7 +47,8 @@
   .hlabel { font-size:12px; color:#7f9bb8; margin-bottom:4px; }
   .eventsbox { padding:0 14px 12px; }
   .eventsbox h3 { margin:8px 0 6px; font-size:13px; color:#8ea3bf; }
-  .evt { background:#17293b; border-radius:8px; padding:6px 10px; margin:4px 0; font-size:12px; display:flex; align-items:center; gap:8px; }
+  .evt { background:#17293b; border:1px solid #20374f; border-radius:9px; padding:6px 10px; margin:4px 0; font-size:12px; display:flex; align-items:center; gap:8px; transition:background .15s; }
+  .evt:hover { background:#1c3045; }
   .evt img { width:72px; height:48px; object-fit:cover; border-radius:4px; background:#000; }
   #subview .evt img { width:72px; height:48px; object-fit:cover; }
   .evt .tag { font-weight:700; }
@@ -63,11 +70,15 @@
   .badge { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:10px; font-size:11px; }
   .badge.cur { background:#1f7a4d; color:#fff; }
   .badge.off { background:#3a4b5e; color:#cfe3ff; }
+  .hero { display:flex; align-items:center; gap:14px; padding:16px 20px; margin-bottom:16px; border-radius:14px; background:linear-gradient(90deg,#132b42,#0f2233); border:1px solid #2b4763; box-shadow:0 8px 20px rgba(0,0,0,.28); }
+  .hero-dot { width:12px; height:12px; border-radius:50%; background:#22c55e; animation:pulse 1.6s infinite; flex:none; }
+  .hero-t { font-size:20px; font-weight:700; background:linear-gradient(90deg,#7fd0ff,#ffd166); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .hero-s { color:#8ea3bf; font-size:12px; margin-top:2px; }
 </style>
 </head>
 <body>
 <header>
-  <div><h1>智慧交通系统 · 多摄像头智能监控</h1><p>车辆检测 · 估速 · 跟踪 · 车牌识别 · 违章/异常告警 · 短时流量预测</p></div>
+  <div class="brand"><div class="logo">🚦</div><div><h1>智慧交通系统 · 多摄像头智能监控</h1><p>车辆检测 · 估速 · 跟踪 · 车牌识别 · 违章/异常告警 · 短时流量预测</p></div></div>
   <div class="btnrow">
     <button id="btn-main" class="active" onclick="setView('main')">主界面</button>
     <button id="btn-sub" onclick="setView('sub')">副界面</button>
@@ -79,6 +90,7 @@
 </header>
 <main>
   <div id="mainview">
+    <div class="hero"><span class="hero-dot"></span><div><div class="hero-t">智慧交通 · 多摄像头实时监控</div><div class="hero-s">车辆检测 / 跟踪 / 估速 / 车牌 / 违章 / 异常 / 流量预测</div></div></div>
     <div id="modeinfo" style="display:none"><h3>两种异常推理差异</h3><div id="modeinfo-body"></div></div>
     <div style="margin-bottom:14px"><button onclick="restartAll()">启动/重启所有摄像头</button> <span id="hint" style="color:#8ea3bf;font-size:12px;margin-left:8px"></span></div>
     <div class="grid" id="grid"></div>
@@ -101,7 +113,7 @@
 
 <script>
 const MAIN_CAMS = {{ main_cams }};
-const CAM_NAMES = ["摄像头 A","摄像头 B","摄像头 C","摄像头 D"];
+const CAM_NAMES = ["摄像头 A","摄像头 C","摄像头 D"];
 const TYPE_CN = {car:"轿车", truck:"卡车", bus:"公交", motorcycle:"摩托"};
 let USE_MAIN = true, SUB_IMG = null;
 let ANOMALY_DIFF = {};

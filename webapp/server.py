@@ -43,7 +43,6 @@ from src.violation.tracker import IoUTracker
 
 DEMO_VIDEOS = [
     "datasets/violations/accident/real_videos/-2UPLUV7JLg_00.mp4",
-    "test_video/1.mp4",   # 视频B：流动车辆(车流密，验收更直观)
     "datasets/violations/accident/real_videos/-AztVDZ6cEE_00.mp4",
     "datasets/violations/accident/real_videos/rAqvr6D_CwU_00.mp4",  # 视频D：多车道高速持续流动车流
 ]
