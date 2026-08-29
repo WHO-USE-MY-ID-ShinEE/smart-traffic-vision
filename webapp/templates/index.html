@@ -43,6 +43,7 @@
   .eventsbox h3 { margin:8px 0 6px; font-size:13px; color:#8ea3bf; }
   .evt { background:#17293b; border-radius:8px; padding:6px 10px; margin:4px 0; font-size:12px; display:flex; align-items:center; gap:8px; }
   .evt img { width:72px; height:48px; object-fit:cover; border-radius:4px; background:#000; }
+  #subview .evt img { width:72px; height:48px; object-fit:cover; }
   .evt .tag { font-weight:700; }
   .evt.violation .tag { color:#ff6b6b; }
   .evt.anomaly .tag { color:#ffcc4d; }
@@ -71,7 +72,7 @@
     <button id="btn-main" class="active" onclick="setView('main')">主界面</button>
     <button id="btn-sub" onclick="setView('sub')">副界面</button>
     <span class="lbl">异常推理</span>
-    <button id="mode-heur" class="active" onclick="setMode('heuristic')">原推理</button>
+    <button id="mode-heur" class="active" onclick="setMode('heuristic')">规则引擎</button>
     <button id="mode-lstm" onclick="setMode('lstm')">LSTM</button>
     <button id="btn-modeinfo" class="ghost" onclick="toggleModeInfo()">差异说明</button>
   </div>

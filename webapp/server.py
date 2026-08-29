@@ -60,13 +60,13 @@ ANOMALY_CN = {"congestion": "交通拥堵", "sudden_stop": "急停", "impact_bur
 
 ANOMALY_DIFF = {
     "heuristic": {
-        "name": "原推理（启发式）",
+        "name": "规则引擎（启发式）",
         "summary": "基于车辆检测+跟踪的规则（拥堵/急停/撞击瞬时），事件级、能定位到具体车辆、可解释，实时告警更轻快。",
         "auc": "AUC≈0.61-0.68",
         "caveat": "依赖人工阈值，准确率较低，可能存在漏报/误报。",
     },
     "lstm": {
-        "name": "LSTM 时序",
+        "name": "LSTM 时序模型",
         "summary": "用逐帧运动特征（帧差/光流）滑窗送入 LSTM 输出整帧异常概率，帧级、端到端、更准。",
         "auc": "ACCIDENT test AUC≈0.82（≥0.80）",
         "caveat": "帧级判定，需预热约 30 帧；在线流式归一化与离线全片归一化略有差异；事件关联按画面最大车辆近似。",
