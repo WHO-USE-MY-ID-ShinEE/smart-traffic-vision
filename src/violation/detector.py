@@ -59,7 +59,7 @@ class Detector:
         return self._model
 
     def detect(self, frame: np.ndarray, classes: Sequence[int] | None = None,
-               conf: float | None = None) -> list[Detection]:
+               conf: float | None = None, half: bool = False) -> list[Detection]:
         results = self.model.predict(
             frame,
             conf=self.conf if conf is None else conf,
@@ -67,6 +67,7 @@ class Detector:
             classes=list(classes) if classes else None,
             device=self.device,
             verbose=False,
+            half=half,
         )
         dets: list[Detection] = []
         for r in results:

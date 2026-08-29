@@ -80,8 +80,8 @@
 <header>
   <div class="brand"><div class="logo">🚦</div><div><h1>智慧交通系统 · 多摄像头智能监控</h1><p>车辆检测 · 估速 · 跟踪 · 车牌识别 · 违章/异常告警 · 短时流量预测</p></div></div>
   <div class="btnrow">
-    <button id="btn-main" class="active" onclick="setView('main')">主界面</button>
-    <button id="btn-sub" onclick="setView('sub')">副界面</button>
+    <button id="btn-main" class="active" onclick="setView('main')">实时监控</button>
+    <button id="btn-sub" onclick="setView('sub')">导入分析</button>
     <span class="lbl">异常推理</span>
     <button id="mode-heur" class="active" onclick="setMode('heuristic')">规则引擎</button>
     <button id="mode-lstm" onclick="setMode('lstm')">LSTM</button>
@@ -98,7 +98,7 @@
 
   <div id="subview" style="display:none">
     <div class="panel">
-      <h2>副界面</h2>
+      <h2>导入分析</h2>
       <div class="drop" id="drop">把本地视频文件拖到这里，或点击选择文件（mp4/avi/mov/mkv）</div>
       <input type="file" id="file" accept=".mp4,.avi,.mov,.mkv" style="display:none">
       <img id="subimg" alt="sub stream" style="display:none">

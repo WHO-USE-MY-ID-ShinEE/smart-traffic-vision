@@ -131,6 +131,9 @@ class CameraWorker:
         self.flow_times = deque()    # 新车辆首次进入的时间戳
         self.forecast_cache = {}     # 本路视频的短时流量预测(每路独立)
         self.frame_count = 0
+        self._half = bool(torch.cuda.is_available())
+        self._last_light = None
+        self._last_red = False
         self.fps = 0.0
         self.state = "starting"
         self.finished = False
@@ -163,7 +166,7 @@ class CameraWorker:
             if x2 - x1 < 20 or y2 - y1 < 20:
                 continue
             roi = frame[y1:y2, x1:x2]
-            dets = self.lpr_det.detect(roi) if self.lpr_det else []
+            dets = self.lpr_det.detect(roi, half=self._half) if self.lpr_det else []
             best = max(dets, key=lambda d: d.conf) if dets else None
             if best is None or best.conf < 0.3:
                 continue
@@ -324,20 +327,22 @@ class CameraWorker:
             if not ok:
                 if self.loop:
                     self._reset_lstm()
+                    self._last_light = None
+                    self._last_red = False
                     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                     continue
                 break
             ts = self.frame_count / fps
             dcfg = self.vcfg["detection"]
-            veh_dets = self.vehicle_det.detect(frame, classes=sorted(dcfg["vehicle_classes"]))
+            veh_dets = self.vehicle_det.detect(frame, classes=sorted(dcfg["vehicle_classes"]), half=self._half)
             veh = [d for d in veh_dets if d.cls in dcfg["vehicle_classes"]]
             tracks = self.tracker.update(veh)
 
-            light_states = {}
-            red_active = False
-            if self.light_det is not None:
+            light_states = self._last_light or {}
+            red_active = self._last_red
+            if self.light_det is not None and self.frame_count % 3 == 0:
                 area = frame.shape[0] * frame.shape[1]
-                all_light = [x for x in self.light_det.detect(frame, conf=float(dcfg.get("light_conf", 0.25)))
+                all_light = [x for x in self.light_det.detect(frame, conf=float(dcfg.get("light_conf", 0.25)), half=self._half)
                              if x.name in dcfg["light_classes"]
                              and _is_light_like(x.box, area,
                                                 float(dcfg.get("light_max_area_ratio", 0.02)),
@@ -348,6 +353,8 @@ class CameraWorker:
                 light_states = {"auto": [(x.name, x.conf, x.box) for x in all_light]}
                 red_class = self.vcfg["traffic_light"].get("red_class", "red")
                 red_active = any(st == red_class for st, _, _ in light_states.get("auto", []))
+                self._last_light = light_states
+                self._last_red = red_active
                 self.heur.set_red_light(red_active)
 
             v_events = self.rules.update(self.frame_count, ts, tracks, light_states, frame=frame)
@@ -357,12 +364,12 @@ class CameraWorker:
                 a_events = self.heur.update(self.frame_count, ts, tracks)
 
             plates = {}
-            if self.lpr_rec is not None and self.frame_count % 12 == 0:
+            if self.lpr_rec is not None and self.frame_count % 30 == 0:
                 plates = self._recognize_plates(frame, tracks)
                 self._last_plates = plates
 
             # ReID 低频采样(供跨摄检索)
-            if self.reid_model is not None and self.frame_count % 20 == 0:
+            if self.reid_model is not None and self.frame_count % 40 == 0:
                 with self._lock:
                     for tr in tracks:
                         box = tr.last_box
@@ -417,7 +424,7 @@ class CameraWorker:
 
             vis = self._draw(frame, tracks, self._last_plates, fps, red_active, red_ids, yellow_ids)
 
-            ok, buf = cv2.imencode(".jpg", vis)
+            ok, buf = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 78])
             if ok:
                 with self._lock:
                     self._jpeg = buf.tobytes()
