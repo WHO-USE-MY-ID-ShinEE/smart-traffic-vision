@@ -44,3 +44,10 @@ sudden_stop:
 log:
   level: "INFO"
   events_out: "outputs/anomaly_events.json"
+
+
+# LSTM 端到端运动时序异常（方案A：视频异常检测），在线逐帧推理
+lstm:
+  weights: "runs/anomaly/lstm_temporal.pt"   # LSTM 时序权重（ACCIDENT test AUC≈0.82）
+  thr: 0.5                                   # 异常概率阈值
+  suppress_frames: 30                        # 触发后抑制帧数，避免同一异常连续刷屏

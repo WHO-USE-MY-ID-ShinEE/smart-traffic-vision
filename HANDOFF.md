@@ -2,7 +2,7 @@
 
 > 面向接手者。**开始干活前先读**：本文件 → `ROADMAP.md` → `config/datasets.yaml` → `README.md`。
 > 本文件记录"当前状态 + 怎么跑 + 接着做什么"；`ROADMAP.md` 记录进度与验收标准。
-> 最后更新：2026-08-29（LSTM 离线巡检定为异常检测验收项 + 蓝牌 LPR 接入 HyperLPR 兜底）
+> 最后更新：2026-08-29（网页异常推理支持启发式/LSTM 切换 + LSTM 离线巡检定为验收项）
 
 ## 1. 项目是什么
 
@@ -78,6 +78,7 @@ python webapp/server.py
 - 中文违章/异常信息 + **略大的正方形**小图截图（`/crops/<name>`，96px 以上，含违规/异常车辆小区域）
 - 主/副双界面切换按钮；副界面可拖拽上传视频（不循环），结束后展示总车辆数/总类型直方图/总车流量/未来车流量预测直方图 + 带截图的违章/异常明细
 - 视频A-D 为 4 路本地视频模拟多摄像头（`DEMO_VIDEOS`）：A/C 保留（CCTV），视频B=`test_video/1.mp4`（密集流动车流）、视频D=`rAqvr6D_CwU_00.mp4`（多车道高速持续车流）
+- 异常推理模式切换：header 提供「原推理(启发式) / LSTM」按钮，默认启发式；切换后各摄像头实时异常检测用所选模式，并提供「差异说明」面板对比两种推理（启发式 AUC≈0.61-0.68 事件级可解释；LSTM 在线逐帧 AUC≈0.82 更准、需约30帧预热）
 - 所有 UI 标题不重复出现需求描述括号（如"副界面（单路视频，不循环）"→"副界面"）
 
 **异常检测验收项（LSTM 离线巡检）**：
@@ -88,6 +89,7 @@ python webapp/server.py
   2. **ACCIDENT test AUC ≈ 0.82 ≥ 0.80**。
   3. 巡检视频（如 `Z4kg2Ev3vhk_00.mp4`）能输出异常事件与红框可视化。
 - 权重 `runs/anomaly/lstm_temporal.pt`；训练 `scripts/anomaly/train_temporal_lstm.py`；推理 `scripts/anomaly/run_lstm_inspection.py`。
+- 网页实时巡检亦接入 LSTM 在线推理：header 可切换「原推理(启发式)/LSTM」，默认启发式；LSTM 为在线逐帧（约 30 帧预热），非离线全片归一化。
 
 ## 6. 关键复现命令
 
@@ -131,7 +133,7 @@ python -m pytest tests -q
 
 ## 9. 下一步建议（可选）
 
-1. 异常检测验收已走 LSTM 离线巡检（test AUC≈0.82）；可选：把 LSTM 推理接入网页实时巡检，或用更多 ACCIDENT 视频继续提升 AUC。
+1. 异常检测：离线验收走 LSTM 巡检（test AUC≈0.82），网页实时巡检已接入 LSTM 在线推理（header 可切换启发式/LSTM）；如需更高可继续提升 AUC 或用更多 ACCIDENT 视频。
 2. 车牌：蓝牌/通用已用 HyperLPR 兜底接入；如需去掉远景误检/提精度，可补 CCPD base(蓝牌) 重训（`train_lpr_recognition.py` 已支持 7 位）。
 3. 违章行为精细化：手工标定实线/停止线（`config/violation.yaml`）提升准确率。
 4. 性能与部署：4 摄像头并行约 16-22 fps；可加帧率控制/模型量化，或用摄像头输入替代视频源。

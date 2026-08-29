@@ -51,6 +51,17 @@
   #subview .drop.over { background:#1b2d40; border-color:#7fd0ff; }
   #subview img { width:100%; height:440px; object-fit:cover; background:#000; }
   .switch label { margin-right:14px; font-size:14px; cursor:pointer; }
+  .lbl { color:#8ea3bf; font-size:12px; margin:0 4px; }
+  button.ghost { background:#24384f; color:#cfe3ff; }
+  button.ghost:hover { background:#2f4a66; }
+  #modeinfo { background:#152638; border:1px solid #2b4763; border-radius:12px; padding:14px 16px; margin-bottom:16px; }
+  #modeinfo h3 { margin:0 0 8px; font-size:14px; color:#7fd0ff; }
+  #modeinfo .hint { color:#8ea3bf; font-size:12px; margin:0 0 8px; }
+  .diffrow { background:#17293b; border:1px solid #20374f; border-radius:8px; padding:8px 12px; margin:6px 0; font-size:12px; line-height:1.55; }
+  .diffrow .nm { font-weight:700; color:#ffd166; }
+  .badge { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:10px; font-size:11px; }
+  .badge.cur { background:#1f7a4d; color:#fff; }
+  .badge.off { background:#3a4b5e; color:#cfe3ff; }
 </style>
 </head>
 <body>
@@ -59,10 +70,15 @@
   <div class="btnrow">
     <button id="btn-main" class="active" onclick="setView('main')">主界面</button>
     <button id="btn-sub" onclick="setView('sub')">副界面</button>
+    <span class="lbl">异常推理</span>
+    <button id="mode-heur" class="active" onclick="setMode('heuristic')">原推理</button>
+    <button id="mode-lstm" onclick="setMode('lstm')">LSTM</button>
+    <button id="btn-modeinfo" class="ghost" onclick="toggleModeInfo()">差异说明</button>
   </div>
 </header>
 <main>
   <div id="mainview">
+    <div id="modeinfo" style="display:none"><h3>两种异常推理差异</h3><div id="modeinfo-body"></div></div>
     <div style="margin-bottom:14px"><button onclick="restartAll()">启动/重启所有摄像头</button> <span id="hint" style="color:#8ea3bf;font-size:12px;margin-left:8px"></span></div>
     <div class="grid" id="grid"></div>
   </div>
@@ -87,10 +103,33 @@ const MAIN_CAMS = {{ main_cams }};
 const CAM_NAMES = ["摄像头 A","摄像头 B","摄像头 C","摄像头 D"];
 const TYPE_CN = {car:"轿车", truck:"卡车", bus:"公交", motorcycle:"摩托"};
 let USE_MAIN = true, SUB_IMG = null;
+let ANOMALY_DIFF = {};
 const FORECAST_KEYS = [15,30,45,60];
 
 function setView(v){ USE_MAIN = v==="main"; document.getElementById("mainview").style.display = USE_MAIN?"":"none"; document.getElementById("subview").style.display = USE_MAIN?"none":"";
   document.getElementById("btn-main").classList.toggle("active",USE_MAIN); document.getElementById("btn-sub").classList.toggle("active",!USE_MAIN);
+}
+
+async function fetchMode(){
+  try{ const r=await fetch("/api/anomaly/mode"); const d=await r.json(); if(d.mode!==undefined) renderModeInfo(d); }catch(e){}
+}
+async function setMode(m){
+  try{
+    const r=await fetch("/api/anomaly/mode",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:m})});
+    const d=await r.json(); if(d.error){ alert(d.error); return; } renderModeInfo(d);
+  }catch(e){ alert("切换失败：后端未就绪"); }
+}
+function toggleModeInfo(){ const el=document.getElementById("modeinfo"); if(!el) return; el.style.display = el.style.display==="none"?"":"none"; if(el.style.display==="") fetchMode(); }
+function renderModeInfo(d){
+  ANOMALY_DIFF = d.diff||{};
+  document.getElementById("mode-heur").classList.toggle("active", d.mode==="heuristic");
+  document.getElementById("mode-lstm").classList.toggle("active", d.mode==="lstm");
+  const body=document.getElementById("modeinfo-body"); if(!body) return;
+  const order=["heuristic","lstm"];
+  body.innerHTML = order.map(k=>{ const x=ANOMALY_DIFF[k]; if(!x) return "";
+    const tag = k===d.mode?"<span class="badge cur">当前使用</span>":"<span class="badge off">备选</span>";
+    return `<div class="diffrow"><span class="nm">${x.name}</span>${tag}<div>${x.summary}</div><div style="margin-top:4px">评测指标：<b>${x.auc}</b></div><div style="color:#9fb3c8">${x.caveat}</div></div>`; }).join("");
+  if(!body.innerHTML) body.innerHTML="<div class='diffrow'>暂无差异数据</div>";
 }
 
 function getFc(d){ let f=(d||{}).forecast;
@@ -148,7 +187,7 @@ function setupDrop(){ const drop=document.getElementById("drop"); const file=doc
   drop.addEventListener("dragleave",()=>drop.classList.remove("over"));
   drop.addEventListener("drop",e=>{e.preventDefault();drop.classList.remove("over"); uploadFile(e.dataTransfer.files[0]);}); }
 
-window.onload=async()=>{ buildGrid(); setupDrop(); await restartAll(); refreshStatus();
+window.onload=async()=>{ buildGrid(); setupDrop(); await restartAll(); refreshStatus(); await fetchMode();
   setInterval(refreshStatus,3000); setInterval(()=>{ for(let i=0;i<MAIN_CAMS;i++) refreshStats(i); },2000); setInterval(refreshSub,2000); };
 </script>
 </body>

@@ -26,8 +26,10 @@ from PIL import Image
 from torchvision import transforms
 from werkzeug.utils import secure_filename
 
+from src.anomaly.event import AnomalyEvent
 from src.anomaly.heuristics import AnomalyHeuristics
 from src.anomaly.motion import MotionBurstDetector
+from src.anomaly.temporal import flow_feats, load_temporal_lstm
 from src.common.config import Config, load_yaml
 from src.common.geometry import iou
 from src.lpr.ccpd import PROVINCES
@@ -53,7 +55,23 @@ CROP_DIR.mkdir(parents=True, exist_ok=True)
 
 VIOLATION_CN = {"red_light": "闯红灯", "wrong_way": "逆行", "illegal_parking": "违停",
                 "lane_crossing": "压实线", "accident": "交通事故"}
-ANOMALY_CN = {"congestion": "交通拥堵", "sudden_stop": "急停", "impact_burst": "撞击瞬间"}
+ANOMALY_CN = {"congestion": "交通拥堵", "sudden_stop": "急停", "impact_burst": "撞击瞬间",
+                "lstm_anomaly": "LSTM时序异常（疑似事故/剧烈运动）"}
+
+ANOMALY_DIFF = {
+    "heuristic": {
+        "name": "原推理（启发式）",
+        "summary": "基于车辆检测+跟踪的规则（拥堵/急停/撞击瞬时），事件级、能定位到具体车辆、可解释，实时告警更轻快。",
+        "auc": "AUC≈0.61-0.68",
+        "caveat": "依赖人工阈值，准确率较低，可能存在漏报/误报。",
+    },
+    "lstm": {
+        "name": "LSTM 时序",
+        "summary": "用逐帧运动特征（帧差/光流）滑窗送入 LSTM 输出整帧异常概率，帧级、端到端、更准。",
+        "auc": "ACCIDENT test AUC≈0.82（≥0.80）",
+        "caveat": "帧级判定，需预热约 30 帧；在线流式归一化与离线全片归一化略有差异；事件关联按画面最大车辆近似。",
+    },
+}
 
 _REID_TF = transforms.Compose([
     transforms.Resize((256, 128)),
@@ -66,7 +84,7 @@ class CameraWorker:
     """单视频源(单摄像头)推理线程。"""
 
     def __init__(self, cam_id, source, vcfg, acfg, vehicle_det, light_det, lpr_det, lpr_rec,
-                 reid_model=None, loop=True, lpr_blue=None):
+                 reid_model=None, loop=True, lpr_blue=None, lstm=None, mode_holder=None):
         self.cam_id = cam_id
         self.source = source
         self.vcfg = vcfg
@@ -77,6 +95,18 @@ class CameraWorker:
         self.lpr_rec = lpr_rec
         self.lpr_blue = lpr_blue
         self.reid_model = reid_model
+        self.lstm_pack = lstm
+        self.lstm_model = lstm[0] if lstm else None
+        self.lstm_window = int(lstm[1]) if lstm else 30
+        self.mode_holder = mode_holder
+        self.lstm_thr = float(acfg.get("lstm", {}).get("thr", 0.5))
+        self.lstm_suppress = int(acfg.get("lstm", {}).get("suppress_frames", 30))
+        self._lprev = None
+        self._lmu = np.zeros(4, np.float32)
+        self._lsq = np.zeros(4, np.float32)
+        self._lcnt = 0
+        self._lbuf = deque(maxlen=max(1, self.lstm_window))
+        self._llast = -10**9
         self.loop = loop
         self.tracker = IoUTracker(
             iou_threshold=float(vcfg["tracking"].get("iou_threshold", 0.3)),
@@ -180,6 +210,62 @@ class CameraWorker:
         vx, vy = tr.velocity(window=3)
         return math.hypot(vx, vy) * fps * SPEED_KMH_FACTOR
 
+    def _anomaly_mode(self):
+        """当前异常推理模式：heuristic(原推理) / lstm。线程间共享，GIL 保证 dict 读取原子。"""
+        return (self.mode_holder or {"mode": "heuristic"}).get("mode", "heuristic")
+
+    def _reset_lstm(self):
+        """视频循环/切换时清空 LSTM 在线状态，避免跨片段特征错乱。"""
+        self._lprev = None
+        self._lmu = np.zeros(4, np.float32)
+        self._lsq = np.zeros(4, np.float32)
+        self._lcnt = 0
+        self._lbuf.clear()
+
+    def _lstm_events(self, frame, tracks, ts):
+        """LSTM 在线时序巡检：每帧算运动特征→在线 z-score→滑窗→异常概率。"""
+        if self.lstm_model is None:
+            return []
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        if self._lprev is None:
+            self._lprev = gray
+            return []
+        f = np.array(flow_feats(self._lprev, gray), dtype=np.float32)
+        self._lprev = gray
+        self._lcnt += 1
+        self._lmu += f
+        self._lsq += f * f
+        mean = self._lmu / self._lcnt
+        var = self._lsq / self._lcnt - mean * mean
+        std = np.sqrt(np.maximum(var, 1e-5))
+        self._lbuf.append((f - mean) / std)
+        if len(self._lbuf) < self.lstm_window:
+            return []
+        seq = np.stack(list(self._lbuf), axis=0)
+        dev = next(self.lstm_model.parameters()).device
+        with torch.no_grad():
+            x = torch.from_numpy(seq).unsqueeze(0).to(dev)
+            p = float(torch.sigmoid(self.lstm_model(x)).item())
+        if p < self.lstm_thr or (self.frame_count - self._llast) < self.lstm_suppress:
+            return []
+        self._llast = self.frame_count
+        # LSTM 为帧级异常，事件关联到画面面积最大的车辆（近似"异常车辆"）
+        target = None
+        best_area = -1.0
+        for tr in tracks:
+            if tr.last_box is None:
+                continue
+            x1, y1, x2, y2 = tr.last_box
+            area = (x2 - x1) * (y2 - y1)
+            if area > best_area:
+                best_area = area
+                target = tr
+        tid = target.id if target else None
+        bbox = list(target.last_box) if target else []
+        return [AnomalyEvent(type="lstm_anomaly", frame_idx=self.frame_count, timestamp=ts,
+                             track_id=tid, bbox=bbox, confidence=round(p, 3),
+                             meta={"score": round(p, 3)})]
+
     def _save_crop(self, frame, bbox, tag, extra=""):
         if not bbox or len(bbox) != 4:
             return None
@@ -238,6 +324,7 @@ class CameraWorker:
             ok, frame = cap.read()
             if not ok:
                 if self.loop:
+                    self._reset_lstm()
                     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                     continue
                 break
@@ -265,7 +352,10 @@ class CameraWorker:
                 self.heur.set_red_light(red_active)
 
             v_events = self.rules.update(self.frame_count, ts, tracks, light_states, frame=frame)
-            a_events = self.heur.update(self.frame_count, ts, tracks)
+            if self._anomaly_mode() == "lstm" and self.lstm_model is not None:
+                a_events = self._lstm_events(frame, tracks, ts)
+            else:
+                a_events = self.heur.update(self.frame_count, ts, tracks)
 
             plates = {}
             if self.lpr_rec is not None and self.frame_count % 12 == 0:
@@ -408,6 +498,16 @@ def build_app():
     except Exception as exc:
         reid_model = None
         print("[reid] not loaded:", exc)
+    lstm_pack = None
+    try:
+        _lstm_model, _lstm_window = load_temporal_lstm(
+            acfg.get("lstm", {}).get("weights", "runs/anomaly/lstm_temporal.pt"), device="")
+        _lstm_model.eval()
+        lstm_pack = (_lstm_model, int(_lstm_window))
+        print(f"[lstm] LSTM 时序异常模型已加载，window={int(_lstm_window)}")
+    except Exception as exc:
+        print("[lstm] not loaded:", exc)
+    anomaly_mode = {"mode": "heuristic"}
     worker_lock = threading.Lock()
     workers = []
     sub_worker = {"w": None}
@@ -418,7 +518,8 @@ def build_app():
         ldet = Detector(m["traffic_light"], device=m.get("device", ""),
                         conf=float(d.get("light_conf", 0.25)), iou=float(d.get("iou", 0.45))) if m.get("traffic_light") else None
         return CameraWorker(cam_id, Path(source), vcfg, acfg, vdet, ldet, lpr_det, lpr_rec,
-                            reid_model, loop=loop, lpr_blue=lpr_blue)
+                            reid_model, loop=loop, lpr_blue=lpr_blue,
+                            lstm=lstm_pack, mode_holder=anomaly_mode)
 
     @app.route("/")
     def index():
@@ -438,6 +539,24 @@ def build_app():
                 for w in workers:
                     w.start()
         return jsonify({"started": len(workers)})
+
+    @app.route("/api/anomaly/mode", methods=["GET", "POST"])
+    def anomaly_mode_route():
+        if request.method == "POST":
+            data = request.get_json(force=True, silent=True) or {}
+            mode = str(data.get("mode", "heuristic"))
+            if mode not in ("heuristic", "lstm"):
+                return jsonify({"error": "mode must be heuristic or lstm"}), 400
+            if mode == "lstm" and lstm_pack is None:
+                return jsonify({"error": "LSTM 模型未加载，无法切换"}), 400
+            anomaly_mode["mode"] = mode
+            # 切换时清空所有 worker 的 LSTM 在线状态，避免跨模式特征错乱
+            for w in workers + ([sub_worker["w"]] if sub_worker["w"] else []):
+                if w is not None:
+                    w._reset_lstm()
+        return jsonify({"mode": anomaly_mode.get("mode", "heuristic"),
+                        "lstm_ready": lstm_pack is not None,
+                        "diff": ANOMALY_DIFF})
 
     @app.route("/api/stats/<int:cam>")
     def stats(cam):
