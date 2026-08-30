@@ -8,20 +8,30 @@ venv/
 
 # 数据与权重（体积大，不入库）
 datasets/
+models/
 *.pt
 *.pth
 *.onnx
 *.log
+*.zip
+*.mp4
+
+# 课程/教学文档（个人填写内容，不入库）
+需填写/
 
 # 训练输出与缓存
 runs/
 outputs/
 .ipynb_checkpoints/
+.pytest_cache/
 .DS_Store
 Thumbs.db
 
 # Ultralytics 本地配置与权重缓存
 .ultralytics/
+
+# 本机环境配置
+.mplconfig/
 
 # 临时备份
 *.bak
